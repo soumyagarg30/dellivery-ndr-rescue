@@ -13,9 +13,9 @@
 <body>
   <main class="customer-chat">
     <header class="customer-header"><div class="customer-brand"><div class="brand-mark">r<span>↗</span></div><div><strong>Delivery support</strong><small>Here to help with your order</small></div></div><div class="shipment" id="shipment-id">Secure delivery conversation</div></header>
-    <div class="customer-body" id="chat-body"><div class="chat-error">Connecting to delivery support…</div></div>
-    <div class="customer-status" id="customer-status"></div>
-    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Write a message…" autocomplete="off"><button class="send-button">Send</button></form>
+    <div class="customer-body" id="chat-body" role="log"><div class="chat-error">Connecting to delivery support…</div></div>
+    <div class="customer-status" id="customer-status" role="status"></div>
+    <form class="chat-composer customer-composer" id="chat-form"><input id="chat-input" aria-label="Message" maxlength="2000" placeholder="Write a message…" autocomplete="off"><button class="send-button">Send</button></form>
     <div class="powered">Please do not share payment passwords or OTPs in chat.</div>
   </main>
   <script src="/chat.js" defer></script>
