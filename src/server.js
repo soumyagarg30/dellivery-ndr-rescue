@@ -75,6 +75,8 @@ function addMessage(conversation, role, text) {
 }
 
 function scheduleReminder(conversation) {
+  if (conversation.messages.some(message => message.role === 'customer')) return;
+  clearReminder(conversation);
   const delay = Number(process.env.REMINDER_DELAY_MS || 4 * 60 * 60 * 1000);
   if (!Number.isFinite(delay) || delay < 0) return;
   const timer = setTimeout(() => {
@@ -196,6 +198,10 @@ async function respondToMessage(conversation, text) {
   conversation.language = language;
   const copy = copyFor(language);
   if (state.optOuts[conversation.awb]) return [];
+  if (decision.type !== 'confirm') {
+    conversation.pendingAction = conversation.pendingPayload = conversation.pendingSummary = null;
+  }
+  clearReminder(conversation);
   addMessage(conversation, 'customer', text);
   log('message.received', { awb: conversation.awb, characters: text.length });
   if (conversation.human_takeover && decision.type !== 'stop') {
@@ -205,6 +211,15 @@ async function respondToMessage(conversation, text) {
   let reply;
   try {
     switch (decision.type) {
+      case 'handoff':
+        conversation.status = 'needs_ops';
+        conversation.human_takeover = true;
+        addTimeline(conversation.awb, 'human.requested', { conversation_id: conversation.id });
+        reply = copy.takeover;
+        break;
+      case 'revise':
+        reply = copy.redirect;
+        break;
       case 'stop': {
         state.optOuts[conversation.awb] = { at: new Date().toISOString(), conversation_id: conversation.id };
         save();
@@ -322,7 +337,9 @@ async function serve(req, res) {
   if (customerChat && req.method === 'GET') {
     const conversation = findConversation(customerChat[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
-    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: conversation.closed_by_agent, messages: conversation.messages } });
+    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || state.optOuts[conversation.awb]),
+      pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,
+      reason: conversation.ndr.reason_code, demo: conversation.key_source === 'demo', messages: conversation.messages } });
   }
   const customerMessage = pathname.match(/^\/api\/chat\/([^/]+)\/messages$/);
   if (customerMessage && req.method === 'POST') {

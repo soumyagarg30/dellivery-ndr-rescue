@@ -41,6 +41,24 @@ async function run(){
   await call('/api/conversations/'+id+'/takeover',{},200,true);
   assert.deepEqual((await call(chat+'/messages',{text:'STOP'})).messages,[]);
   await call('/api/conversations/'+id+'/reply',{text:'hello'},409,true);
+  async function demo(index) {
+    const result=await call('/api/ndr/'+inbox.events[index].awb+'/start',{},200,true);
+    return '/api/chat/'+result.conversation_id;
+  }
+  const slot=await demo(4);
+  await call(slot+'/messages',{text:'tomorrow morning'});
+  assert.equal((await call(slot)).conversation.pending,true);
+  await call(slot+'/messages',{text:'change'});
+  await call(slot+'/messages',{text:'yes'});
+  assert.equal((await call(slot)).conversation.status,'active');
+  await call(slot+'/messages',{text:'tomorrow evening'});
+  await call(slot+'/messages',{text:'yes'});
+  assert.equal((await call(slot)).conversation.status,'resolved');
+  const desk=await demo(2);
+  await call(desk+'/messages',{text:'agent'});
+  assert.equal((await call(desk)).conversation.human,true);
+  await call(desk.replace('/chat/','/conversations/')+'/reply',{text:'Here to help'},200,true);
+  assert.equal((await call(desk)).conversation.messages.at(-1).text,'Here to help');
   const path='/api/eval/conversations';
   const ev=await call(path,{awb:'TEST',tms_api_key:'mock-token'});
   assert.ok(ev.messages[0].text);

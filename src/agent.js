@@ -102,6 +102,7 @@ const words = {
   discount: /\b(discount|refund|money back|free delivery)\b|छूट|रिफंड|தள்ளுபடி|பணம் திரும்ப/i,
   refusal: /\b(cancel|return|don't want|do not want|never ordered|not ordered|refuse|reject|wapas|nahi chahiye|nahi lena)\b|नहीं चाहिए|नहीं लेना|वापस|रद्द|வேண்டாம்|திருப்பி|ரத்து/i,
   prepaid: /\b(pay online|online payment|prepaid|payment link|online pay|upi link|upi)\b|ऑनलाइन|भुगतान|பணம் செலுத்த|ஆன்லைனில்/i,
+  day3: /\bin 3 days\b|3 दिन बाद|3 நாட்களில்|3 din baad/i,
   day0: /\b(today|aaj)\b|आज|இன்று/i,
   day1: /\b(tomorrow|kal)\b|कल|நாளை/i,
   day2: /\b(day after tomorrow|parso|parson)\b|परसों|நாளை மறுநாள்/i,
@@ -126,6 +127,7 @@ function has(pattern, text) {
 }
 
 function dayOffset(text) {
+  if (has(words.day3, text)) return 3;
   if (has(words.day2, text)) return 2;
   if (has(words.day1, text)) return 1;
   if (has(words.day0, text)) return 0;
@@ -200,11 +202,12 @@ function formatSlot(language, offset, slot) {
     language === 'ta' ? ['இன்று', 'நாளை', 'நாளை மறுநாள்', '3 நாட்களில்'][offset] :
       language === 'hinglish' ? ['aaj', 'kal', 'parso', '3 din baad'][offset] :
         ['today', 'tomorrow', 'the day after tomorrow', 'in 3 days'][offset];
-  return `${day}, ${slot}`;
+  const names = { hi: {morning:'सुबह', afternoon:'दोपहर', evening:'शाम'}, ta: {morning:'காலை', afternoon:'மதியம்', evening:'மாலை'} };
+  return `${day}, ${names[language]?.[slot] || slot}`;
 }
 
 function positive(text) {
-  return has(words.yes, text);
+  return has(words.yes, text) && /^(?:yes|y|yeah|yep|ok|okay|correct|confirm|please|do it|haan|ha|han|sahi|hai|theek|ji|हाँ|हां|हाँजी|ठीक|सही|है|ஆம்|ஆமாம்|சரி|[,.!।\s])+$/iu.test(text);
 }
 
 function classify(text, conversation) {
@@ -214,12 +217,14 @@ function classify(text, conversation) {
   if (detectAbuse(text)) return { type: 'abuse', language, copy };
   if (has(words.discount, text)) return { type: 'no_promise', language, copy };
 
-  if (conversation.pendingAction) {
-    if (!positive(text)) {
-      const revised = candidate(text, language, conversation);
-      return revised || { type: 'redirect', language, copy };
-    }
+  if (/^(?:human|agent|talk to (?:a )?(?:person|human|agent)|agent se baat|एजेंट से बात करें|உதவியாளரிடம் பேச வேண்டும்)[.!]?$/i.test(text)) {
+    return { type: 'handoff', language, copy };
+  }
+  if (conversation.pendingAction && positive(text)) {
     return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
+  }
+  if (/^(?:no|change|edit|nahi|बदलें|नहीं|மாற்றவும்|இல்லை)[.!]?$/i.test(text)) {
+    return { type: 'revise', language, copy };
   }
 
   const address = parseAddress(text);
@@ -234,17 +239,6 @@ function classify(text, conversation) {
     if (address.line1 && address.landmark) conversation.addressDraft = { line1: address.line1, landmark: address.landmark };
     return { type: 'ask_address', language, copy };
   }
-  if (conversation.addressDraft && address.pin) {
-    const payload = {
-      ...conversation.addressDraft,
-      city: conversation.ndr.address?.city || conversation.ndr.city || '',
-      pincode: address.pin
-    };
-    const summary = `${payload.line1}, landmark ${payload.landmark}, pincode ${address.pin}`;
-    conversation.addressDraft = null;
-    return { type: 'propose', action: 'address_update', payload, summary, language, copy };
-  }
-
   if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
     return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy };
   }

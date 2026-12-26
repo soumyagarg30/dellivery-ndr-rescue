@@ -52,3 +52,12 @@ test('Tamil landmark before அருகில் stays separate from the street
   assert.equal(result.payload.landmark,'Library');
   assert.equal(result.payload.pincode,'600020');
 });
+
+test('explicit confirmations, corrections and human requests', () => {
+  const c = {...conversation('ADDRESS_ISSUE'),pendingAction:'address_update',pendingPayload:{pincode:'600010'}};
+  for (const text of ['Yes, correct','Haan sahi hai','हाँ, सही है','ஆம், சரி']) assert.equal(classify(text,c).type,'confirm');
+  assert.equal(classify('yes but no',c).type,'redirect');
+  assert.equal(classify('change',c).type,'revise');
+  assert.equal(classify('Talk to a person',c).type,'handoff');
+  assert.equal(classify('Address: 42 Lake Rd, near Park, pin 600020',c).payload.pincode,'600020');
+});
