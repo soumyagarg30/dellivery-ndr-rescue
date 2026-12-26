@@ -28,7 +28,7 @@ async function run(){
     const [chat]=await Promise.all([desk.context().waitForEvent('page'),desk.locator('#try-chat').click()]);
     chat.setDefaultTimeout(12000);
     await chat.locator('#shipment-id').filter({hasText:'TEST-2'}).waitFor();
-    assert.match(await chat.locator('h1').textContent(),/Pine/);
+    assert.match(await chat.locator('#chat-body h1').textContent(),/Pine/);
     await chat.getByRole('button',{name:'Pay online'}).click();
     await chat.getByRole('button',{name:'Yes',exact:true}).click();
     await chat.locator('#receipt').waitFor();
