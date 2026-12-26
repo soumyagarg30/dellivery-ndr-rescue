@@ -14,8 +14,22 @@
       <div class="mark">relay<span>.</span></div>
       <div><small id="shipment-id">Relay · Dellivery</small></div>
       <span id="mode">Delivery assistant</span>
+      <button id="new-chat" hidden>New chat</button>
     </header>
+    <div id="practice" hidden>
+      <select id="scenario" aria-label="Practice scenario">
+        <option value="CUSTOMER_NOT_REACHABLE">Missed delivery</option>
+        <option value="ADDRESS_ISSUE">Wrong address</option>
+        <option value="COD_NOT_READY">Cash unavailable</option>
+        <option value="CUSTOMER_REFUSED">Order refused</option>
+      </select>
+      <select id="language" aria-label="Starting language">
+        <option value="en">English</option><option value="hinglish">Hinglish</option>
+        <option value="hi">हिन्दी</option><option value="ta">தமிழ்</option>
+      </select>
+    </div>
     <div id="chat-body" role="log" aria-live="polite">Connecting to delivery support…</div>
+    <div id="receipt" hidden></div>
     <div id="replies" aria-label="Suggested replies"></div>
     <div id="customer-status" role="status"></div>
     <form id="chat-form">

@@ -90,3 +90,14 @@ test('variable cost includes model and channel charges only when rates are known
   assert.equal(costPerChange(chats,events,1,{}),null);
   assert.equal(costPerChange(chats,events,1,{CHANNEL_COST_INR:'1',INPUT_INR_PER_MILLION:'100',OUTPUT_INR_PER_MILLION:'200'}),1.12);
 });
+test('accepts free-text time corrections and explicit colloquial confirmation',()=>{
+  const c=conversation('CUSTOMER_NOT_REACHABLE');
+  assert.equal(classify('tomorrow',c).type,'ask_slot');
+  const proposed=classify('after work',c);
+  assert.equal(proposed.payload.slot,'evening');
+  c.pendingAction=proposed.action;
+  c.pendingPayload=proposed.payload;
+  assert.equal(classify('actually morning',c).payload.slot,'morning');
+  assert.equal(classify('haan kar do',c).type,'confirm');
+  assert.equal(classify('haan but later',c).type,'redirect');
+});

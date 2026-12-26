@@ -1,5 +1,9 @@
 const query = new URLSearchParams(location.search);
-const conversationId = query.get('id');
+const standalone = typeof startPractice === 'function';
+const restart = document.querySelector('#new-chat');
+restart.onclick = () => location.assign('/chat.html');
+let practiceSend;
+let conversationId = query.get('id');
 const body = document.querySelector('#chat-body');
 let conversation;
 let sending = false;
@@ -58,7 +62,8 @@ function showChoices(closed) {
     }
   }
   if (!conversation.pending && conversation.reason === 'COD_NOT_READY' && conversation.allowed.includes('prepaid')) choices.unshift(3);
-  for (const index of [...choices,2]) {
+  if (!standalone) choices.push(2);
+  for (const index of choices) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = labels[index];
@@ -70,7 +75,7 @@ function showChoices(closed) {
 
 function sendChoice(text) {
   if (sending || input.disabled) return;
-  if (input.value.trim()) { input.focus(); return; }
+  if (input.value.trim()) { statusLine.textContent = 'Send or clear your draft first.'; input.focus(); return; }
   input.value = text;
   form.requestSubmit();
 }
@@ -90,6 +95,10 @@ function render() {
   body.scrollTop = body.scrollHeight;
   document.querySelector('#shipment-id').textContent = `${conversation.demo ? 'Demo · ' : ''}${conversation.awb}`;
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
+  restart.hidden = !conversation.demo;
+  const receipt = document.querySelector('#receipt');
+  receipt.hidden = !(closed && conversation.summary && conversation.outcome !== 'opt_out');
+  receipt.textContent = receipt.hidden ? '' : (conversation.demo ? 'Simulated change · ' : 'Confirmed · ') + conversation.summary;
   showChoices(closed);
   document.querySelector('#customer-status').classList.toggle('closed', closed);
   document.querySelector('#chat-input').disabled = closed;
@@ -97,7 +106,21 @@ function render() {
 }
 
 async function load() {
-  if (!conversationId) throw new Error('This chat link is incomplete.');
+  if (!conversationId) {
+    const created = await fetch('/api/demo/chat',{method:'POST',headers:{'x-ops-password':sessionStorage.getItem('ops_key') || ''}});
+    if (created.ok) conversationId = (await created.json()).conversation_id;
+    else if (created.status === 404 && location.hostname === '127.0.0.1') {
+      // Older local pack servers only expose the already-opened pilot chats.
+      const feed = await (await fetch('/api/ndr')).json();
+      if (feed.source === 'pilot') {
+        const chats = await (await fetch('/api/conversations')).json();
+        conversationId = chats.conversations.find(c => c.status === 'active' && c.language === 'en' &&
+          c.ndr.reason_code === 'CUSTOMER_NOT_REACHABLE' && c.messages.length === 1)?.id;
+      }
+    }
+    if (!conversationId) throw new Error('Open a shipment from the inbox to start this chat.');
+    history.replaceState(null,'','/chat.html?id='+encodeURIComponent(conversationId));
+  }
   const current = ++revision;
   const response = await fetch(`/api/chat/${encodeURIComponent(conversationId)}`);
   const data = await response.json();
@@ -113,6 +136,7 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (!text || sending || !conversation || input.disabled) return;
+  if (standalone) return practiceSend(text);
   sending = true;
   revision++;
   form.querySelector('button').disabled = true;
@@ -134,7 +158,9 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-load().then(() => {
+if (standalone) {
+  practiceSend=startPractice(practiceAgent);
+} else load().then(() => {
   setInterval(async () => {
     if (sending || document.hidden || input.disabled) return;
     try { await load(); }
@@ -142,5 +168,9 @@ load().then(() => {
   }, 3000);
 }).catch((error) => {
   body.textContent = error.message;
+  const link = document.createElement('a');
+  link.href = '/';
+  link.textContent = 'Open the inbox';
+  body.append(document.createElement('br'),link);
   form.hidden = true;
 });

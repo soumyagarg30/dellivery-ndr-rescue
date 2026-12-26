@@ -411,9 +411,10 @@ async function serve(req, res) {
     });
   }
   if (req.method === 'POST' && pathname === '/api/demo/chat') {
-    if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
+    const pilot = process.env.LOCAL_PILOT === 'true';
+    if (clientFor(req) && !pilot) return json(res, 404, {error:'Demo unavailable'});
     const ndr = {...DEMO_NDRS[0], awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
-    const conversation = createConversation(ndr);
+    const conversation = createConversation(ndr,{tmsKey:pilot ? process.env.TMS_API_KEY : undefined});
     return json(res, 200, {conversation_id:conversation.id});
   }
   if (req.method === 'GET' && pathname === '/api/ndr') {
@@ -451,6 +452,7 @@ async function serve(req, res) {
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
+      outcome: conversation.outcome, summary: conversation.outcome ? conversation.pendingSummary : null,
       pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,
       allowed:policyFor(conversation.ndr.brand).actions, reason: conversation.ndr.reason_code, demo: process.env.LOCAL_PILOT === 'true' || conversation.key_source === 'demo', messages: conversation.messages } });
   }

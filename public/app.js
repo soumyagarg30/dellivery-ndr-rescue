@@ -145,7 +145,7 @@ async function refresh() {
     api('/api/ndr'), api('/api/conversations'), api('/api/metrics')
   ]);
   events = ndrData.events || [];
-  $('#try-chat').hidden = ndrData.source !== 'demo';
+  $('#try-chat').hidden = !['demo','pilot'].includes(ndrData.source);
   source = ndrData.source;
   conversations = conversationData.conversations || [];
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
@@ -201,12 +201,7 @@ refresh().catch((error) => {
 });
 setInterval(() => refresh().catch(() => {}), 60000);
 
-$('#try-chat').onclick = async () => {
-  try {
-    const demo = await api('/api/demo/chat', {method:'POST'});
-    location.assign('/chat.html?id=' + encodeURIComponent(demo.conversation_id));
-  } catch (error) { alert(error.message); }
-};
+$('#try-chat').onclick = () => location.assign('/chat.html');
 
 async function syncChat() {
   const id = activeConversation?.id;

@@ -41,6 +41,28 @@ async function run() {
     await page.locator('#chat-input').fill('Can I help with the address?');
     await click('Send reply');
     await page.locator('.bubble.human').waitFor();
+    await page.setViewportSize({width:390,height:820});
+    await page.goto(require('node:url').pathToFileURL(require('node:path').resolve('dist/index.html')).href);
+    async function type(text) {
+      await page.locator('#chat-input').fill(text);
+      await page.locator('#chat-input').press('Enter');
+    }
+    await type('tomorrow');
+    await type('after work');
+    await type('actually morning');
+    await type('yes please');
+    await page.locator('#receipt').waitFor();
+    assert.match(await page.locator('#receipt').textContent(),/morning/);
+    await click('New chat');
+    await type('parso shaam');
+    await type('haan kar do');
+    await page.locator('#receipt').waitFor();
+    await page.locator('#scenario').selectOption('ADDRESS_ISSUE');
+    await type('Flat 17, Lake Road');
+    await type('near Metro, 600020');
+    await type('yes');
+    await page.locator('#receipt').waitFor();
+    assert.match(await page.locator('#receipt').textContent(),/600020/);
     assert.deepEqual(errors,[]);
   } finally {
     app.kill();

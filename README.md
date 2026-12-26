@@ -4,6 +4,12 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 [Discovery](docs/discovery.md) · [Architecture](ARCHITECTURE.md) · [Deploy with Render](https://render.com/deploy?repo=https://github.com/soumyagarg30/dellivery-ndr-rescue)
 
+## [Try the chat in your browser](https://soumyagarg30.github.io/dellivery-ndr-rescue/)
+
+Type your own message or pick a delivery window. Choose **New chat** to reset. This public practice page runs the local rules entirely in your browser. It cannot contact a courier, a human operator or the TMS. Use fictional details. Run `node scripts/build-chat.cjs` to open `dist/index.html` offline.
+
+The full server's `/chat.html` opens a fresh test shipment in demo or local pilot mode. A private `?id=…` link opens the corresponding existing conversation.
+
 ## Run the supplied 2,000-event pilot
 
 ```sh

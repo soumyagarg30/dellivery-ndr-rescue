@@ -180,8 +180,8 @@ function localDate(offset, now = new Date()) {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
   }).formatToParts(now);
   const date = new Date(`${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}-${parts.find((p) => p.type === 'day').value}T12:00:00+05:30`);
-  date.setDate(date.getDate() + offset);
-  if (date.getDay() === 0) date.setDate(date.getDate() + 1);
+  date.setUTCDate(date.getUTCDate() + offset);
+  if (date.getUTCDay() === 0) date.setUTCDate(date.getUTCDate() + 1);
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
   }).format(date);
@@ -207,6 +207,8 @@ function formatSlot(language, offset, slot) {
 }
 
 function positive(text) {
+  if (/^(?:haan|han|ha|ji|theek hai|हाँ|हां)[ ,]+(?:kar do|kardo|kar dijiye|bhej do|कर दो|कर दीजिए)[.!। ]*$/i.test(text)) return true;
+  if (/^(?:sounds good|go ahead|yes please|that works|book it|sure|please do|works for me)[.! ]*$/i.test(text)) return true;
   return has(words.yes, text) && /^(?:yes|y|yeah|yep|ok|okay|correct|confirm|please|do it|haan|ha|han|sahi|hai|theek|ji|हाँ|हां|हाँजी|ठीक|सही|है|ஆம்|ஆமாம்|சரி|[,.!।\s])+$/iu.test(text);
 }
 
@@ -215,6 +217,7 @@ function classify(text, conversation) {
   const copy = copyFor(language);
   if (has(words.stop, text) || /^(please )?stop[ ,.!]+(please|now|all messages)?[.!]*$/i.test(text)) return { type: 'stop', language, copy };
   if (detectAbuse(text)) return { type: 'abuse', language, copy };
+  if (/^(?:hi|hey|hello|hello there|namaste|नमस्ते|வணக்கம்)[!. ]*$/i.test(text)) return {type:'greeting',language,copy};
   if (has(words.discount, text)) return { type: 'no_promise', language, copy };
 
   if (/^(?:human|agent|talk to (?:a )?(?:person|human|agent)|agent se baat|एजेंट से बात करें|உதவியாளரிடம் பேச வேண்டும்)[.!]?$/i.test(text)) {
@@ -231,6 +234,9 @@ function classify(text, conversation) {
     return { type: 'revise', language, copy };
   }
 
+  if (/^(?:reschedule|change (?:my )?(?:slot|time|date|delivery)|deliver later|pick another time|another day|new slot|i(?:'m| am) (?:away|at work|not home))[.!? ]*$/i.test(text)) {
+    return {type:'ask_slot',language,copy};
+  }
   const address = parseAddress(text);
   const draft = conversation.addressDraft || (conversation.pendingAction === 'address_update' ? conversation.pendingPayload : null);
   if (address.pinCandidate || address.landmark || (address.line1 && (draft || conversation.ndr.reason_code === 'ADDRESS_ISSUE') && dayOffset(text) === null) || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
@@ -262,8 +268,16 @@ function classify(text, conversation) {
 }
 
 function candidate(text, language, conversation) {
+  // A correction after a comma or "but" supersedes an earlier unavailable day.
+  const parts = text.split(/[,;]|\b(?:but|instead|lekin)\b/i);
+  const correction = parts.at(-1);
+  if (parts.length > 1 && dayOffset(correction) !== null) text = correction;
   let offset = dayOffset(text);
   let slot = slotFor(text);
+  if (!slot && /\b(?:after work|after office|tonight|after 6 ?pm|raat ko|sham ko)\b/i.test(text)) slot = 'evening';
+  if (!slot && /\b(?:before noon|before lunch)\b/i.test(text)) slot = 'morning';
+  if (!slot && /\b(?:after lunch|post lunch)\b/i.test(text)) slot = 'afternoon';
+  if (offset === null && /\btonight\b/i.test(text)) offset = 0;
   if (offset !== null || slot) {
     const previous = conversation.slotDraft || (conversation.pendingAction === 'reattempt' ? conversation.pendingPayload : null);
     if (/\b(?:not|can't|cannot|nahi|nahin|unavailable)\b|नहीं|முடியாது/i.test(text.split(/[,;]/).at(-1))) {

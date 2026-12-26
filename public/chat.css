@@ -34,3 +34,8 @@ footer{text-align:center;color:#626e64;font-size:12px;padding:3px 7px max(16px,e
 #replies .calendar button{border-color:transparent;border-bottom:2px solid #e1e6df;border-radius:0}
 #replies .calendar [aria-pressed=true]{border-bottom-color:#da512a;color:#ad3516}
 #replies .times button{background:#eef4ee}
+#new-chat{background:transparent;color:#194c3f;padding:6px;font-size:13px;text-decoration:underline;white-space:nowrap}
+#practice{display:flex;gap:10px;padding:10px 16px;background:#f7f6ef}
+#practice select{font:inherit;font-size:14px;min-width:0;flex:1;border:1px solid #cad5c8;border-radius:8px;background:#fffefa;color:#183b32;padding:9px}
+#receipt{padding:16px 20px;background:#e2f1e4;color:#164638;overflow-wrap:anywhere;max-height:22dvh;overflow:auto}
+@media(max-width:420px){header{gap:6px;padding:10px 12px}#mode{font-size:11px}.mark{font-size:25px}#replies{max-height:29dvh}}
