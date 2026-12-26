@@ -1,4 +1,5 @@
 const http = require('node:http');
+const {infer} = require('./model');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -189,7 +190,9 @@ async function writeAction(conversation, action, payload) {
     if (tms) {
       const result = await tms.checkPincode(payload.pincode);
       const serviceable = result.serviceable ?? result.is_serviceable ?? result.data?.serviceable ?? result.data?.is_serviceable;
+      addTimeline(conversation.awb,'pincode.checked',{serviceable:serviceable === true});
       if (serviceable !== true) {
+        conversation.addressDraft = {line1:payload.line1,landmark:payload.landmark};
         conversation.pendingAction = null;
         conversation.pendingPayload = null;
         addTimeline(conversation.awb, 'address.rejected', { conversation_id: conversation.id, reason: 'pincode_not_serviceable' });
@@ -244,7 +247,8 @@ function respondToMessage(conversation,text) {
 
 async function handleTurn(conversation, text) {
   if (suppressed(conversation.ndr)) return [];
-  const decision = classify(text, conversation);
+  let decision = classify(text, conversation);
+  const canInfer = !conversation.pendingAction && !conversation.human_takeover && !conversation.eval_mode;
   if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
   const language = detectLanguage(text, conversation.language);
   conversation.language = language;
@@ -261,9 +265,23 @@ async function handleTurn(conversation, text) {
     addTimeline(conversation.awb, 'human.message.received', { conversation_id: conversation.id });
     return [];
   }
+  if (canInfer && decision.type === 'redirect' && process.env.OPENAI_API_KEY) {
+    const result = await infer(text,conversation);
+    if (suppressed(conversation.ndr) || conversation.human_takeover) return [];
+    if (result) {
+      addTimeline(conversation.awb,'model.classified',result);
+      const mapped = {schedule:'ask_slot',handoff:'handoff',greeting:'greeting'};
+      if (result.intent === 'payment' && conversation.ndr.reason_code === 'COD_NOT_READY') {
+        decision = classify('online payment',conversation);
+      } else if (Object.hasOwn(mapped,result.intent)) decision.type = mapped[result.intent];
+    }
+  }
   let reply;
   try {
     switch (decision.type) {
+      case 'greeting':
+        reply = copy.greeting[conversation.ndr.reason_code] || copy.redirect;
+        break;
       case 'handoff':
         conversation.status = 'needs_ops';
         conversation.human_takeover = true;
@@ -304,15 +322,16 @@ async function handleTurn(conversation, text) {
         reply = copy.noPromise;
         break;
       case 'ask_address':
-        reply = copy.askAddress;
+        reply = decision.prompt || copy.askAddress;
         break;
       case 'ask_slot':
-        reply = copy.askSlot;
+        reply = decision.prompt || copy.askSlot;
         break;
       case 'redirect':
         reply = copy.redirect;
         break;
       case 'propose':
+        conversation.slotDraft = conversation.addressDraft = null;
         conversation.pendingAction = decision.action;
         conversation.pendingPayload = decision.payload;
         conversation.pendingSummary = decision.summary;
@@ -320,12 +339,17 @@ async function handleTurn(conversation, text) {
         reply = copy.confirm(decision.summary);
         break;
       case 'confirm': {
+        if (decision.action === 'reattempt' && ![0,1,2,3].some(i => effectiveDayOffset(i) === i && localDate(i) === decision.payload.date)) {
+          conversation.pendingAction = conversation.pendingPayload = null;
+          reply = copy.askSlot;
+          break;
+        }
         const result = await writeAction(conversation, decision.action, decision.payload);
         if (result.rejected) {
           reply = copy.unavailable;
           break;
         }
-        reply = decision.action === 'prepaid' ? copy.prepaid : copy.saved(conversation.pendingSummary || decision.action);
+        reply = decision.action === 'rto' ? copy.refused : decision.action === 'prepaid' ? copy.prepaid : copy.saved(conversation.pendingSummary || decision.action);
         break;
       }
       default:
@@ -366,6 +390,7 @@ async function serve(req, res) {
       const middle = Math.floor(durations.length / 2);
       const minutes = durations.length ? (durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 60000 : 0;
     return json(res, 200, {
+      model: process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : null,
       contacted: conversations.length,
       resolved: resolved.length,
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,

@@ -155,6 +155,7 @@ async function refresh() {
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
   $('#connection-label').textContent = source === 'demo' ? 'Demo mode' : ndrData.feed?.failed ? 'Sync failed · retrying' : ndrData.feed?.running ? 'Syncing shipments…' : 'TMS connected';
   if (ndrData.feed) $('#source-label').textContent = 'Automatic intake · ' + (ndrData.feed.last_success ? 'Last sync ' + timeLabel(ndrData.feed.last_success) : 'Waiting for first full sync');
+  $('#source-label').textContent += metrics.model ? ' · Intent model configured: ' + metrics.model : ' · Local rules only';
   $('#metric-contacted').textContent = metrics.contacted;
   $('#metric-resolved').textContent = metrics.resolved;
   $('#metric-rate').textContent = `${metrics.rescued_pct}%`;

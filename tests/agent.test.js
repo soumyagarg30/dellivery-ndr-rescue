@@ -61,3 +61,20 @@ test('explicit confirmations, corrections and human requests', () => {
   assert.equal(classify('Talk to a person',c).type,'handoff');
   assert.equal(classify('Address: 42 Lake Rd, near Park, pin 600020',c).payload.pincode,'600020');
 });
+
+test('collects address fragments and never treats a phone as a PIN', () => {
+  const c=conversation('ADDRESS_ISSUE','hinglish');
+  assert.equal(classify('302 Shanti Apartments sector 21',c).type,'ask_address');
+  assert.equal(classify('SBI ATM ke paas 41102',c).type,'ask_address');
+  assert.equal(classify('9876543210',c).type,'redirect');
+  const result=classify('Sorry, 411021 hai',c);
+  assert.equal(result.payload.line1,'302 Shanti Apartments sector 21');
+  assert.equal(result.payload.landmark,'SBI ATM');
+  assert.equal(result.payload.pincode,'411021');
+});
+test('combines split dates and times while rejecting unavailable days',()=>{
+  const c=conversation('CUSTOMER_NOT_REACHABLE');
+  assert.equal(classify('kal nahi',c).type,'ask_slot');
+  assert.equal(classify('parso',c).type,'ask_slot');
+  assert.equal(classify('shaam ko mummy ghar pe hongi',c).payload.slot,'evening');
+});

@@ -142,7 +142,7 @@ function slotFor(text) {
 }
 
 function parseAddress(text) {
-  const pinMatch = text.match(/(?:pincode|pin|zip(?:code)?|पिनकोड|பின்கோடு|அஞ்சல் குறியீடு)?\s*[:#-]?\s*(\d{5,6})(?!\d)/i);
+  const pinMatch = text.match(/(?:pincode|pin|zip(?:code)?|पिनकोड|பின்கோடு|அஞ்சல் குறியீடு)?\s*[:#-]?\s*(?<!\d)(\d{5,6})(?!\d)/i);
   const pinCandidate = pinMatch?.[1];
   const pin = pinCandidate?.length === 6 ? pinCandidate : undefined;
   const marker = /\b(?:landmark|near|close to|opposite|beside|besides|nearby|ke paas)\b|पास|लैंडमार्क|सामने|அருகில்|அடையாளம்/i;
@@ -150,7 +150,7 @@ function parseAddress(text) {
     .replace(/^(?:address|pata|पता|முகவரி)\s*(?:galat hai|गलत है|தவறு)?[.:,।-]?\s*/i, '')
     .replace(/^(?:ghar ka number missing tha|house no is missing|house number is missing)\.?\s*(?:full address\s*:\s*)?/i, '');
   const withoutPin = start.replace(/[,;]?\s*(?:pincode|pin|zip(?:code)?|पिनकोड|பின்கோடு|அஞ்சல் குறியீடு)?\s*[:#-]?\s*\d{5,6}\s*/i, ' ').trim();
-  const reverseMarker = withoutPin.match(/,\s*([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
+  const reverseMarker = withoutPin.match(/(?:^|,)\s*([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
   if (reverseMarker) {
     return {
       pin,
@@ -160,7 +160,7 @@ function parseAddress(text) {
     };
   }
   const match = marker.exec(withoutPin);
-  if (!match) return { pin, pinCandidate, line1: '', landmark: '' };
+  if (!match) return {pin,pinCandidate,line1:/\d/.test(withoutPin) && /\p{L}/u.test(withoutPin) ? withoutPin.replace(/[, .]+$/,'') : '',landmark:''};
   const line1 = withoutPin.slice(0, match.index).replace(/[,\s]+$/, '').trim();
   const landmark = withoutPin.slice(match.index + match[0].length).replace(/^[\s,:-]+|[,.!?]+$/g, '').trim();
   return { pin, pinCandidate, line1, landmark };
@@ -213,7 +213,7 @@ function positive(text) {
 function classify(text, conversation) {
   const language = detectLanguage(text, conversation.language);
   const copy = copyFor(language);
-  if (has(words.stop, text)) return { type: 'stop', language, copy };
+  if (has(words.stop, text) || /^(please )?stop[ ,.!]+(please|now|all messages)?[.!]*$/i.test(text)) return { type: 'stop', language, copy };
   if (detectAbuse(text)) return { type: 'abuse', language, copy };
   if (has(words.discount, text)) return { type: 'no_promise', language, copy };
 
@@ -224,20 +224,30 @@ function classify(text, conversation) {
     return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
   }
   if (/^(?:no|change|edit|nahi|बदलें|नहीं|மாற்றவும்|இல்லை)[.!]?$/i.test(text)) {
+    conversation.slotDraft = conversation.addressDraft = null;
     return { type: 'revise', language, copy };
   }
 
   const address = parseAddress(text);
-  if (address.pin || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
-    const line1 = address.line1 || conversation.addressDraft?.line1;
-    const landmark = address.landmark || conversation.addressDraft?.landmark;
-    if (address.pin && line1 && landmark) {
-      const payload = { line1, landmark, city: conversation.ndr.address?.city || conversation.ndr.city || '', pincode: address.pin };
+  const draft = conversation.addressDraft || (conversation.pendingAction === 'address_update' ? conversation.pendingPayload : null);
+  if (address.pinCandidate || address.landmark || (address.line1 && (draft || conversation.ndr.reason_code === 'ADDRESS_ISSUE') && dayOffset(text) === null) || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
+    const line1 = address.line1 || draft?.line1;
+    const landmark = address.landmark || draft?.landmark;
+    const pin = address.pinCandidate ? address.pin : draft?.pincode;
+    if (pin && line1 && landmark && /\d/.test(line1)) {
+      const payload = { line1, landmark, city: conversation.ndr.address?.city || conversation.ndr.city || '', pincode: pin };
       conversation.addressDraft = null;
-      return { type: 'propose', action: 'address_update', payload, summary: `${line1}, landmark ${landmark}, pincode ${address.pin}`, language, copy };
+      return { type: 'propose', action: 'address_update', payload, summary: `${line1}, landmark ${landmark}, pincode ${pin}`, language, copy };
     }
-    if (address.line1 && address.landmark) conversation.addressDraft = { line1: address.line1, landmark: address.landmark };
-    return { type: 'ask_address', language, copy };
+    conversation.addressDraft = {line1,landmark,...(pin ? {pincode:pin} : {})};
+    const missing = !line1 || !/\d/.test(line1) ? 0 : !landmark ? 1 : 2;
+    const questions = {
+      en:['What’s the house or flat number and street?', 'What’s a nearby landmark?', 'Could you check the PIN code? It needs six digits.'],
+      hi:['मकान नंबर और गली का नाम क्या है?', 'पास में कोई पहचान की जगह?', 'कृपया छह अंकों का पिनकोड भेजें।'],
+      hinglish:['House number aur street ka naam kya hai?', 'Paas mein koi landmark?', 'PIN code mein 6 digits chahiye. Ek baar check karenge?'],
+      ta:['வீட்டு எண்ணும் தெருவின் பெயரும் என்ன?', 'அருகில் உள்ள அடையாளம் என்ன?', 'ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.']
+    };
+    return { type: 'ask_address', prompt: questions[language][missing], language, copy };
   }
   if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
     return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy };
@@ -249,10 +259,29 @@ function classify(text, conversation) {
 }
 
 function candidate(text, language, conversation) {
-  const offset = dayOffset(text);
-  const slot = slotFor(text);
+  let offset = dayOffset(text);
+  let slot = slotFor(text);
   if (offset !== null || slot) {
-    if (offset === null || slot === null || offset < 0 || offset > 3) return { type: 'ask_slot', language, copy: copyFor(language) };
+    const previous = conversation.slotDraft || (conversation.pendingAction === 'reattempt' ? conversation.pendingPayload : null);
+    if (/\b(?:not|can't|cannot|nahi|nahin|unavailable)\b|नहीं|முடியாது/i.test(text.split(/[,;]/).at(-1))) {
+      conversation.slotDraft = null;
+      return {type:'ask_slot',language,copy:copyFor(language)};
+    }
+    if (offset === null && previous?.date) {
+      offset = [0,1,2,3].find(i => effectiveDayOffset(i) === i && localDate(i) === previous.date) ?? null;
+    }
+    slot ||= previous?.slot;
+    if (offset === null || !slot) {
+      conversation.slotDraft = {slot,date:offset === null ? null : localDate(offset)};
+      const prompts = {
+        en:['Which day works for you?', 'Would morning, afternoon or evening work best?'],
+        hi:['कौन सा दिन ठीक रहेगा?', 'सुबह, दोपहर या शाम?'],
+        hinglish:['Kaunsa din theek rahega?', 'Subah, dopahar ya shaam?'],
+        ta:['எந்த நாள் வசதியாக இருக்கும்?', 'காலை, மதியம் அல்லது மாலை?']
+      };
+      return {type:'ask_slot',language,prompt:prompts[language][slot ? 0 : 1],copy:copyFor(language)};
+    }
+    conversation.slotDraft = null;
     const actualOffset = effectiveDayOffset(offset);
     if (actualOffset > 3) return { type: 'ask_slot', language, copy: copyFor(language) };
     const date = localDate(actualOffset);
