@@ -14,6 +14,7 @@ function startPractice(agent) {
     refresh();
   }
   function refresh() {
+    state.address_field = agent.addressField(state.addressDraft);
     state.pending = Boolean(state.pendingAction);
     state.days = [0,1,2,3].filter(i=>effectiveDayOffset(i)===i).map(i=>({
       date:localDate(i),options:['morning','afternoon','evening'].map(slot=>formatSlot(state.language,i,slot))

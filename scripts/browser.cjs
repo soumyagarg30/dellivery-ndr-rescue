@@ -59,7 +59,12 @@ async function run() {
     await page.locator('#receipt').waitFor();
     await page.locator('#scenario').selectOption('ADDRESS_ISSUE');
     await type('Flat 17, Lake Road');
-    await type('near Metro, 600020');
+    await type('correct the address');
+    await type('police chowki');
+    await page.getByText(/six-digit PIN code for this address/).waitFor();
+    assert.equal(await page.locator('.calendar').count(),0);
+    await type('600020');
+    await page.getByText(/landmark police chowki/).waitFor();
     await type('yes');
     await page.locator('#receipt').waitFor();
     assert.match(await page.locator('#receipt').textContent(),/600020/);

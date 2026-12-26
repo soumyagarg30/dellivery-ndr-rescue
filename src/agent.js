@@ -212,6 +212,37 @@ function positive(text) {
   return has(words.yes, text) && /^(?:yes|y|yeah|yep|ok|okay|correct|confirm|please|do it|haan|ha|han|sahi|hai|theek|ji|हाँ|हां|हाँजी|ठीक|सही|है|ஆம்|ஆமாம்|சரி|[,.!।\s])+$/iu.test(text);
 }
 
+function addressField(draft) {
+  if (!draft) return null;
+  if (!draft.line1 || !/\d/.test(draft.line1)) return 'street';
+  if (!draft.landmark) return 'landmark';
+  if (!draft.pincode) return 'pin';
+  return null;
+}
+
+function landmarkAnswer(text) {
+  const value = text.trim()
+    .replace(/[, ]*(?:pin(?:code)?|पिनकोड|பின்கோடு)?\s*[:#-]?\s*\d{5,6}[.! ]*$/i,'')
+    .replace(/^(?:it(?:'s| is)|the landmark is|actually|landmark is)\s+/i,'').trim();
+  if (!value || value.length > 100 || !/\p{L}/u.test(value) || /[?@]|https?:|\d{5}/i.test(value)) return '';
+  if (/^(?:yes|no|ok(?:ay)?|sorry|thanks?|thank you|none|not sure|i don.t know|haan|nahi|हाँ|ஆம்|சரி|change|edit|help|what|why|how|where|when|can you|please|actually|confirm|correct|no landmark|landmark|is|unknown)\b[.! ,]?$/i.test(value)) return '';
+  if (/\b(?:reschedule|deliver|delivery|refund|address|pata|cancel|pin(?:code)?|agent|change|confirm|wrong|update|correct|no landmark|don.t know|not sure|ignore|instructions|help|sorry)\b|पता|முகவரி/i.test(value)) return '';
+  if (dayOffset(value)!==null || slotFor(value) || positive(value) ||
+      ['stop','abuse','discount','refusal','prepaid'].some(key=>has(words[key],value))) return '';
+  return value;
+}
+
+// Older sessions sometimes redirected immediately after a valid landmark.
+// Restore only the last unanswered field, without sending or committing anything.
+function recoverLandmark(c) {
+  if (addressField(c.addressDraft)!=='landmark' || c.human_takeover || c.status!=='active') return '';
+  const [question,answer,reply]=(c.messages || []).slice(-3);
+  if (question?.role!=='agent' || answer?.role!=='customer' || reply?.role!=='agent') return '';
+  if (!['What’s a nearby landmark?', 'पास में कोई पहचान की जगह?', 'Paas mein koi landmark?', 'அருகில் உள்ள அடையாளம் என்ன?'].includes(question.text)) return '';
+  if (!Object.values(COPY).some(copy=>copy.redirect===reply.text)) return '';
+  return landmarkAnswer(answer.text);
+}
+
 function classify(text, conversation) {
   const language = detectLanguage(text, conversation.language);
   const copy = copyFor(language);
@@ -235,11 +266,33 @@ function classify(text, conversation) {
   }
 
   if (/^(?:reschedule|change (?:my )?(?:slot|time|date|delivery)|deliver later|pick another time|another day|new slot|i(?:'m| am) (?:away|at work|not home))[.!? ]*$/i.test(text)) {
+    conversation.addressDraft = null;
     return {type:'ask_slot',language,copy};
   }
   const address = parseAddress(text);
   const draft = conversation.addressDraft || (conversation.pendingAction === 'address_update' ? conversation.pendingPayload : null);
-  if (address.pinCandidate || address.landmark || (address.line1 && (draft || conversation.ndr.reason_code === 'ADDRESS_ISSUE') && dayOffset(text) === null) || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
+  const recovered = recoverLandmark(conversation);
+  if (recovered) draft.landmark = recovered;
+  const field = addressField(conversation.addressDraft);
+  const switching = dayOffset(text)!==null || slotFor(text) || has(words.refusal,text) || has(words.prepaid,text);
+  if (field === 'landmark' && !switching && !address.landmark && !/\d{7,}/.test(text)) {
+    const bare = landmarkAnswer(text);
+    if (bare && !/^(?:flat|house|plot|apartment|unit|street)\b/i.test(bare)) {
+      address.landmark = bare;
+      address.line1 = '';
+    }
+  }
+  if (field && switching && !address.pinCandidate && !address.landmark) {
+    conversation.addressDraft = null;
+    if (has(words.refusal,text)) return {type:'propose',action:'rto',payload:{reason:'Customer requested return'},summary:'return of the shipment',language,copy};
+    return candidate(text,language,conversation) || {type:'redirect',language,copy};
+  }
+  if (field && /^(?:reschedule|scheduling|new delivery|deliver again|try again)/i.test(text)) {
+    conversation.addressDraft = null;
+    return {type:'ask_slot',language,copy};
+  }
+  const continuing = field && !switching && !/\d{7,}/.test(text);
+  if (continuing || address.pinCandidate || address.landmark || (address.line1 && (draft || conversation.ndr.reason_code === 'ADDRESS_ISSUE') && dayOffset(text) === null) || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
     const line1 = address.line1 || draft?.line1;
     const landmark = address.landmark || draft?.landmark;
     const pin = address.pinCandidate ? address.pin : draft?.pincode;
@@ -249,14 +302,21 @@ function classify(text, conversation) {
       return { type: 'propose', action: 'address_update', payload, summary: `${line1}, landmark ${landmark}, pincode ${pin}`, language, copy };
     }
     conversation.addressDraft = {line1,landmark,...(pin ? {pincode:pin} : {})};
-    const missing = !line1 || !/\d/.test(line1) ? 0 : !landmark ? 1 : 2;
+    const missing = ['street','landmark','pin'].indexOf(addressField(conversation.addressDraft));
     const questions = {
       en:['What’s the house or flat number and street?', 'What’s a nearby landmark?', 'Could you check the PIN code? It needs six digits.'],
       hi:['मकान नंबर और गली का नाम क्या है?', 'पास में कोई पहचान की जगह?', 'कृपया छह अंकों का पिनकोड भेजें।'],
       hinglish:['House number aur street ka naam kya hai?', 'Paas mein koi landmark?', 'PIN code mein 6 digits chahiye. Ek baar check karenge?'],
       ta:['வீட்டு எண்ணும் தெருவின் பெயரும் என்ன?', 'அருகில் உள்ள அடையாளம் என்ன?', 'ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.']
     };
-    return { type: 'ask_address', prompt: questions[language][missing], language, copy };
+    let prompt = questions[language][missing];
+    if (language === 'en' && missing === 2 && !address.pinCandidate) {
+      prompt = address.landmark ? 'Got it. What’s the six-digit PIN code for this address?' : 'What’s the six-digit delivery PIN code?';
+    }
+    if (missing === 1 && field === 'landmark' && language === 'en') {
+      prompt = 'What building, shop or crossing should the driver look for nearby? Just the name is fine.';
+    }
+    return { type: 'ask_address', prompt, language, copy };
   }
   if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
     return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy };
@@ -324,6 +384,8 @@ function candidate(text, language, conversation) {
 
 module.exports = {
   COPY,
+  addressField,
+  recoverLandmark,
   actionKey,
   classify,
   copyFor,

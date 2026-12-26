@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { TmsClient, TmsError } = require('./tms');
-const { effectiveDayOffset, localDate, formatSlot, actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
+const { addressField, recoverLandmark, effectiveDayOffset, localDate, formatSlot, actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
 const { state, save, addTimeline, batch } = require('./store');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -461,10 +461,12 @@ async function serve(req, res) {
   if (customerChat && req.method === 'GET') {
     const conversation = findConversation(customerChat[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    const recovered = recoverLandmark(conversation);
     return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || suppressed(conversation.ndr)),
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
+      landmark_recovered: Boolean(recovered), address_field: recovered ? 'pin' : addressField(conversation.addressDraft),
       local_model: local.model, last_model:conversation.last_model,
       outcome: conversation.outcome, summary: conversation.outcome ? conversation.pendingSummary : null,
       pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,

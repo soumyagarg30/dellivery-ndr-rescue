@@ -30,8 +30,14 @@ function showChoices(closed) {
   form.hidden = closed;
   replies.replaceChildren();
   if (closed || conversation.human) return;
-  const choices = conversation.pending ? [0,1] : conversation.allowed.includes("address_update") ? [4] : [];
-  if (!conversation.pending && conversation.allowed.includes("reattempt")) {
+  const field = conversation.address_field;
+  if (conversation.landmark_recovered) statusLine.textContent = 'I missed your landmark earlier. I have it now. What’s the six-digit delivery PIN code?';
+  input.inputMode = field === 'pin' ? 'numeric' : 'text';
+  if (field && conversation.language === 'en') {
+    input.placeholder = {pin:'6-digit delivery PIN code',street:'House number and street',landmark:'Nearby landmark'}[field];
+  }
+  const choices = field ? [] : conversation.pending ? [0,1] : conversation.allowed.includes("address_update") ? [4] : [];
+  if (!field && !conversation.pending && conversation.allowed.includes("reattempt")) {
     const calendar = document.createElement('div');
     calendar.className = 'calendar';
     const times = document.createElement('div');
@@ -61,7 +67,7 @@ function showChoices(closed) {
       if (calendar.children.length === 1) tab.click();
     }
   }
-  if (!conversation.pending && conversation.reason === 'COD_NOT_READY' && conversation.allowed.includes('prepaid')) choices.unshift(3);
+  if (!field && !conversation.pending && conversation.reason === 'COD_NOT_READY' && conversation.allowed.includes('prepaid')) choices.unshift(3);
   if (!standalone) choices.push(2);
   for (const index of choices) {
     const button = document.createElement('button');

@@ -101,3 +101,35 @@ test('accepts free-text time corrections and explicit colloquial confirmation',(
   assert.equal(classify('haan kar do',c).type,'confirm');
   assert.equal(classify('haan but later',c).type,'redirect');
 });
+
+test('a bare landmark answers the last question, even following an address correction',()=>{
+  for (const landmark of ['police chowki','SBI ATM','Gate 2','पुलिस चौकी','காவல் நிலையம்']) {
+    const c=conversation('CUSTOMER_NOT_REACHABLE');
+    classify('Flat 12, Lake Road',c);
+    classify('correct the address',c);
+    const response=classify(landmark,c);
+    assert.equal(response.type,'ask_address');
+    assert.equal(c.addressDraft.landmark,landmark);
+    const result=classify('560001',c);
+    assert.equal(result.type,'propose');
+    assert.equal(result.payload.line1,'Flat 12, Lake Road');
+    assert.equal(result.payload.landmark,landmark);
+  }
+});
+test('a previously dropped landmark can be recovered without automatically confirming',()=>{
+  const c=conversation('CUSTOMER_NOT_REACHABLE');
+  c.status='active';
+  const first=classify('Flat 12, Lake Road',c);
+  c.messages=[{role:'agent',text:first.prompt},{role:'customer',text:'police chowki'},{role:'agent',text:first.copy.redirect}];
+  const result=classify('560001',c);
+  assert.equal(result.type,'propose');
+  assert.equal(result.payload.landmark,'police chowki');
+});
+test('address question does not consume a new request or an unrelated answer as a landmark',()=>{
+  for(const [answer,type] of [['STOP','stop'],['agent','handoff'],['tomorrow morning','propose'],['yes','ask_address'],['what is the cricket score?','redirect'],['cancel my order','propose']]){
+    const c=conversation('CUSTOMER_NOT_REACHABLE');
+    classify('Flat 12, Lake Road',c);
+    assert.equal(classify(answer,c).type,type);
+    assert.ok(!c.addressDraft?.landmark);
+  }
+});
