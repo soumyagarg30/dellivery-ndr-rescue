@@ -85,3 +85,4 @@ dialog p,dialog label,dialog input{display:block;margin:14px 0;width:100%}
   .preview img{width:130px}
   .chat-composer input,#search{font-size:16px}
 }
+.outcome{padding:12px 20px;background:#e2f1e4;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}

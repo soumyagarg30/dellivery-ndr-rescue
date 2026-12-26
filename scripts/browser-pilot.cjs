@@ -1,0 +1,53 @@
+// CI walkthrough with an isolated two-shipment feed. No pack records are published.
+const {chromium}=require('playwright-core');
+const fs=require('node:fs');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const {setTimeout:wait}=require('node:timers/promises');
+const assert=require('node:assert/strict');
+async function run(){
+  const dir=fs.mkdtempSync('/tmp/relay-picker-');
+  const base='http://127.0.0.1:3294';
+  const app=spawn(process.execPath,['scripts/local-pilot.cjs','-'],{env:{...process.env,PILOT_PORT:'3294',PILOT_DIR:dir,OLLAMA_MODEL:''},stdio:['pipe','ignore','inherit']});
+  app.stdin.end([
+    {awb:'TEST-1',brand:'Oak',reason_code:'ADDRESS_ISSUE',customer:{preferred_language:'ta'},address:{city:'Chennai'}},
+    {awb:'TEST-2',brand:'Pine',reason_code:'COD_NOT_READY',customer:{preferred_language:'en'},address:{city:'Delhi'}}
+  ].map(x=>JSON.stringify(x)).join('\n'));
+  let browser;
+  try {
+    for(let i=0;i<80;i++){
+      const data=await fetch(base+'/api/ndr').then(r=>r.json()).catch(()=>null);
+      if(data?.events.length===2) break;
+      await wait(100);
+    }
+    browser=await chromium.launch({channel:'chrome',headless:true});
+    const desk=await browser.newPage();
+    desk.setDefaultTimeout(12000);
+    await desk.goto(base);
+    await desk.locator('[data-awb="TEST-2"]').click();
+    const [chat]=await Promise.all([desk.context().waitForEvent('page'),desk.locator('#try-chat').click()]);
+    chat.setDefaultTimeout(12000);
+    await chat.locator('#shipment-id').filter({hasText:'TEST-2'}).waitFor();
+    assert.match(await chat.locator('h1').textContent(),/Pine/);
+    await chat.getByRole('button',{name:'Pay online'}).click();
+    await chat.getByRole('button',{name:'Yes',exact:true}).click();
+    await chat.locator('#receipt').waitFor();
+    await desk.bringToFront();
+    await desk.locator('.outcome').waitFor();
+    assert.match(await desk.locator('.outcome').textContent(),/Prepaid requested/);
+    const entry=JSON.parse(fs.readFileSync(dir+'/sandbox.jsonl','utf8'));
+    assert.equal(entry.awb,'TEST-2');
+    assert.equal(entry.action,'payment-mode');
+    await chat.goto(base+'/chat.html');
+    await chat.locator('#pick-language').selectOption('ta');
+    await chat.locator('#shipments a').first().click();
+    await chat.locator('.bubble.agent').waitFor();
+    assert.match(await chat.locator('.bubble.agent').first().textContent(),/[஀-௿]/);
+    assert.equal((await (await fetch(base+'/api/metrics')).json()).contacted,2);
+  } finally {
+    await browser?.close();
+    if(app.exitCode===null){const exit=once(app,'exit'); app.kill(); await exit;}
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+}
+run();

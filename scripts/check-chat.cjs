@@ -6,7 +6,10 @@ async function api(path,body) {
   return res.json();
 }
 async function run() {
-  const {conversation_id:id}=await api('demo/chat',{});
+  const {shipments}=await api('demo/chat',{});
+  const selected=shipments.find(s=>!s.started && s.language==='en' && s.reason==='CUSTOMER_NOT_REACHABLE');
+  assert.ok(selected,'Select an unused local pilot store with an open English missed delivery');
+  const id=selected.id;
   const path='chat/'+id;
   for(const text of ['I am at work and can’t come home','tomorrow','evening','actually morning','yes please']) {
     const reply=await api(path+'/messages',{text});
@@ -14,6 +17,7 @@ async function run() {
     console.log(text,'→',c.last_model || 'rules',reply.messages[0]?.text);
   }
   const {conversation,timeline}=await api('conversations/detail?id='+id);
+  assert.equal(conversation.awb,selected.awb);
   assert.equal(conversation.outcome,'reattempt');
   assert.ok(timeline.some(e=>e.type==='model.question'));
   assert.equal(timeline.filter(e=>e.type==='tms.reattempt').length,1);

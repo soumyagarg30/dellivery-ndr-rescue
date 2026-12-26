@@ -8,6 +8,9 @@ const dir = path.resolve(process.env.PILOT_DIR || 'data/local-pilot');
 const rows = fs.readFileSync(process.argv[2] === '-' ? 0 : process.argv[2],'utf8').trim().split(/\r?\n/).map(JSON.parse);
 if (!rows.length || rows.some(row=>!row.awb || !row.reason_code)) throw Error('Expected NDR events');
 fs.mkdirSync(dir,{recursive:true,mode:0o700});
+const shipmentIds=new Set(rows.map(r=>r.awb));
+if(shipmentIds.size!==rows.length) throw Error('Expected unique shipment IDs');
+fs.writeFileSync(path.join(dir,'pilot-ids.json'),JSON.stringify([...shipmentIds]),{mode:0o600});
 const journal=path.join(dir,'sandbox.jsonl');
 const writes=fs.existsSync(journal)?fs.readFileSync(journal,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
 const token=crypto.randomUUID();
@@ -24,6 +27,7 @@ const tms=http.createServer(async(req,res)=>{
   if(url.pathname.startsWith('/v1/pincodes/')) return respond(200,{serviceable:/^[1-9]\d{5}$/.test(url.pathname.split('/').pop())});
   const match=url.pathname.match(/^\/v1\/shipments\/([^/]+)\/(reattempt|address|payment-mode|rto|opt-out)$/);
   if(!match || req.method!=='POST') return respond(404,{});
+  if(!shipmentIds.has(decodeURIComponent(match[1]))) return respond(404,{});
   const key=req.headers['idempotency-key'];
   if(!key) return respond(400,{});
   if(!writes.some(w=>w.key===key)){

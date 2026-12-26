@@ -112,6 +112,11 @@ function suppressed(ndr) {
   return Boolean(state.optOuts[ndr.awb] || state.optOuts[customerKey(ndr)]);
 }
 
+const pilotIds = process.env.LOCAL_PILOT === 'true'
+  ? new Set(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR,'pilot-ids.json'),'utf8'))) : null;
+function deskChats() {
+  return [...byAwb.values()].filter(c => !pilotIds || pilotIds.has(c.awb));
+}
 const automated = Boolean(process.env.TMS_API_KEY) && process.env.AUTO_INGEST !== 'false';
 const feed = {running:false, last_success:null, failed:false};
 const byAwb = new Map(Object.values(state.conversations).map(c => [c.awb,c]));
@@ -224,6 +229,7 @@ async function writeAction(conversation, action, payload) {
   reservation ||= { idempotency_key: key, payload, status: 'pending', created_at: new Date().toISOString() };
   state.writeReservations[reservationId] = reservation;
   save();
+  if (pilotIds && !pilotIds.has(conversation.awb)) throw Error('Shipment outside pilot');
   if (tms) {
     await tms.write(conversation.awb, action, payload, key);
   }
@@ -407,7 +413,7 @@ async function serve(req, res) {
   }
   if (req.method === 'GET' && pathname === '/health') return json(res, 200, { ok: true });
   if (req.method === 'GET' && pathname === '/api/metrics') {
-    const conversations = Object.values(state.conversations);
+    const conversations = deskChats();
       const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
     const durations = resolved.map((c) => new Date(c.resolved_at) - new Date(c.created_at)).filter(Number.isFinite);
       durations.sort((a, b) => a - b);
@@ -424,17 +430,22 @@ async function serve(req, res) {
     });
   }
   if (req.method === 'POST' && pathname === '/api/demo/chat') {
-    const pilot = process.env.LOCAL_PILOT === 'true';
-    if (clientFor(req) && !pilot) return json(res, 404, {error:'Demo unavailable'});
+    if (pilotIds) {
+      const shipments = deskChats().filter(c => !c.closed_by_agent && !suppressed(c.ndr) && !c.outcome)
+        .map(c => ({id:c.id,awb:c.awb,brand:c.ndr.brand,city:c.ndr.address?.city,
+          language:c.language,reason:c.ndr.reason_code,started:c.messages.some(m=>m.role==='customer')}));
+      return json(res,200,{shipments,total:pilotIds.size});
+    }
+    if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
     const ndr = {...DEMO_NDRS[0], awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
-    const conversation = createConversation(ndr,{tmsKey:pilot ? process.env.TMS_API_KEY : undefined});
+    const conversation = createConversation(ndr);
     return json(res, 200, {conversation_id:conversation.id});
   }
   if (req.method === 'GET' && pathname === '/api/ndr') {
     const status = url.searchParams.get('status') || 'open';
     const tms = clientFor(req);
     if (automated && tms?.apiKey === process.env.TMS_API_KEY && status === 'open') {
-      const events = [...byAwb.values()].filter(c => c.key_source === 'server').map(c=>c.ndr);
+      const events = deskChats().filter(c => c.key_source === 'server').map(c=>c.ndr);
       return json(res,200,{events,source:process.env.LOCAL_PILOT === 'true' ? 'pilot' : 'tms',feed});
     }
     if (tms) {
@@ -448,7 +459,7 @@ async function serve(req, res) {
     return json(res, 200, { events: [...demos.reverse().map(c => c.ndr), ...DEMO_NDRS], source: 'demo' });
   }
   if (req.method === 'GET' && pathname === '/api/conversations') {
-    const conversations = Object.values(state.conversations).map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const conversations = deskChats().map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));
     return json(res, 200, { conversations });
   }
   if (req.method === 'GET' && pathname === '/api/conversations/detail') {
@@ -466,6 +477,7 @@ async function serve(req, res) {
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
+      brand:conversation.ndr.brand, pilot:Boolean(pilotIds?.has(conversation.awb)),
       landmark_recovered: Boolean(recovered), address_field: recovered ? 'pin' : addressField(conversation.addressDraft),
       local_model: local.model, last_model:conversation.last_model,
       outcome: conversation.outcome, summary: conversation.outcome ? conversation.pendingSummary : null,

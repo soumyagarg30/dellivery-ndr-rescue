@@ -8,7 +8,7 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 Type your own message or pick a delivery window. Choose **New chat** to reset. This public practice page runs the local rules entirely in your browser. It cannot contact a courier, a human operator or the TMS. Use fictional details. Run `node scripts/build-chat.cjs` to open `dist/index.html` offline.
 
-The full server's `/chat.html` opens a fresh test shipment in demo or local pilot mode. A private `?id=…` link opens the corresponding existing conversation.
+In local pilot mode, `/chat.html` lists open shipments from the supplied pack. Search by tracking number, brand or city, then filter by issue and language. In the desk, **Try chatbot ↗** opens the selected shipment. Only the five-row demo mode creates synthetic chats. A private `?id=…` link opens the corresponding existing conversation.
 
 ## Run the supplied 2,000-event pilot
 
@@ -16,7 +16,7 @@ The full server's `/chat.html` opens a fresh test shipment in demo or local pilo
 unzip -p /path/to/pilot.zip ndr_events.jsonl | node scripts/local-pilot.cjs -
 ```
 
-Open http://127.0.0.1:3194. This loopback simulator serves the supplied events over HTTP in 50-row pages. Allow about 90 seconds for ingestion and refresh the inbox. Open a shipment and select **Customer chat ↗**. Type your own messages there. Operators can observe, then take over to reply. No customer turns are preloaded. The journal in `data/local-pilot/sandbox.jsonl` records simulated writes. This simulator checks PIN format only. It ignores external credentials and has no external messaging or model calls. Use a fresh PILOT_DIR for a separate run.
+Open http://127.0.0.1:3194. This loopback simulator serves the supplied events over HTTP in 50-row pages. Allow about 90 seconds for ingestion and refresh the inbox. Open a shipment and select **Customer chat ↗**. Type your own messages there. Operators can observe, then take over to reply. No customer turns are preloaded. The journal in `data/local-pilot/sandbox.jsonl` records simulated writes. This simulator checks PIN format only. It ignores external credentials and never sends external messages. Optional Ollama inference runs locally. Use a fresh PILOT_DIR for a separate run.
 
 ## Local demo
 
@@ -92,7 +92,7 @@ With Ollama serving an installed qwen2.5:7b on loopback, run the following from 
 unzip -p /path/to/pilot.zip ndr_events.jsonl | OLLAMA_MODEL=qwen2.5:7b PILOT_PORT=3196 PILOT_DIR=data/qwen-pilot node scripts/local-pilot.cjs -
 ```
 
-Open http://127.0.0.1:3196/chat.html to type a new message. The model writes follow-up questions from a bounded task and language. The model label appears only on a successful generation. The local rules interpret delivery details, confirm changes and handle safety. The model receives no transcript or shipment identifiers. Unavailable models and rejected outputs fall back to local copy. The pilot runs a simulated shipping service. Run `node scripts/check-chat.cjs` against this local instance to check a correction and simulated write. This creates a test chat. GitHub Pages remains an independent browser-only practice page.
+Open http://127.0.0.1:3196/chat.html to type a new message. The model writes follow-up questions from a bounded task and language. The model label appears only on a successful generation. The local rules interpret delivery details, confirm changes and handle safety. The model receives no transcript or shipment identifiers. Unavailable models and rejected outputs fall back to local copy. The pilot runs a simulated shipping service. Run `node scripts/check-chat.cjs` against this local instance to check a correction and simulated write. This resolves one previously untouched English missed delivery in the local simulator. Use a separate PILOT_DIR for verification. GitHub Pages remains an independent browser-only practice page.
 
 ## Official sandbox
 

@@ -16,6 +16,17 @@
       <span id="mode">Delivery assistant</span>
       <button id="new-chat" hidden>New chat</button>
     </header>
+    <section id="picker" hidden>
+      <h1>Choose a shipment</h1>
+      <p>Open a delivery issue and reply as the customer.</p>
+      <input type="search" id="shipment-search" aria-label="Find shipment" placeholder="Brand, city or tracking number">
+      <div class="pick-filters">
+        <select id="pick-reason" aria-label="Delivery issue"><option value="">All issues</option></select>
+        <select id="pick-language" aria-label="Chat language"><option value="">All languages</option><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="ta">தமிழ்</option></select>
+      </div>
+      <small id="match-count" role="status"></small>
+      <div id="shipments"></div>
+    </section>
     <div id="practice" hidden>
       <select id="scenario" aria-label="Practice scenario">
         <option value="CUSTOMER_NOT_REACHABLE">Missed delivery</option>

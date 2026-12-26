@@ -76,9 +76,10 @@ function renderQueue() {
     return (!reason || row.reason_code === reason) && (row.awb + ' ' + row.brand).toLowerCase().includes(query)
       && (status === 'all' || (status === 'help' ? chat?.status === 'needs_ops' : !chat?.outcome));
   });
+  if (source === 'pilot') $('#try-chat').disabled = !rows.length;
   $('#queue-count').textContent = rows.length + ' shown';
   $('#nav-count').textContent = events.filter(row => !byAwb.get(row.awb)?.outcome).length;
-  if (!activeConversation && !rows.some(row => row.awb === selectedNdr?.awb)) {
+  if ((!activeConversation || document.activeElement?.matches('#search,#reason-filter,#status-filter')) && !rows.some(row => row.awb === selectedNdr?.awb)) {
     selectedNdr = rows[0];
     if (selectedNdr && byAwb.has(selectedNdr.awb)) renderConversation(byAwb.get(selectedNdr.awb));
     else preview(selectedNdr);
@@ -91,7 +92,7 @@ function renderQueue() {
     return `<button class="ndr-row ${selected?'selected':''}" aria-pressed="${selected}" data-awb="${escapeText(row.awb)}">
       <span class="row-line"><strong>${escapeText(row.brand || 'Shipment')}</strong><span class="ndr-status ${help?'help':''}">${label}</span></span>
       <span class="reason">${escapeText(reasons[row.reason_code]?.[0] || reasonLabel(row.reason_code))}</span>
-      <small>${escapeText(row.awb)} · ${escapeText(row.address?.city || row.city || '—')}</small></button>`;
+      <small>${escapeText(row.awb)} · ${escapeText(row.address?.city || row.city || '—')} · ${escapeText(languages[chat?.language || row.customer?.preferred_language || 'en'])}</small></button>`;
   }).join('') || '<p class="empty">No shipments match these filters.</p>';
 }
 function renderConversation(conversation, timeline = []) {
@@ -99,10 +100,12 @@ function renderConversation(conversation, timeline = []) {
   panel.dataset.timelineId = timeline.length ? conversation.id : '';
   const customerName = conversation.ndr?.customer?.name || `Customer · ${conversation.awb}`;
   const takeover = conversation.human_takeover;
+  const result = {reattempt:'Reattempt scheduled',address_update:'Address updated',prepaid:'Prepaid requested',rto:'Return confirmed',opt_out:'Opted out'}[conversation.outcome];
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
   $('#conversation-panel').innerHTML = `<div class="chat-head"><div class="chat-person"><div><strong>${escapeText(customerName)}</strong><small>${escapeText(conversation.awb)} · ${escapeText(conversation.language || 'en')}</small></div></div>
     <div class="chat-actions"><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Desk connected' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
+    ${result ? `<div class="outcome"><strong>${source==='pilot'?'Simulated · ':''}${result}</strong> ${conversation.outcome==='opt_out'?'':escapeText(conversation.pendingSummary || '')}</div>` : ''}
     <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
     <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Reply to customer…" autocomplete="off"><button class="send-button">Send reply</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
@@ -155,6 +158,7 @@ async function refresh() {
     $('#connection-label').textContent = 'Local simulator';
     $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
   }
+  if (source === 'pilot' && !events.length && ndrData.feed?.running) setTimeout(()=>refresh().catch(()=>{}),1500);
   $('#source-label').textContent += metrics.model ? ' · Model configured: ' + metrics.model : ' · Local rules only';
   $('#metric-contacted').textContent = metrics.contacted;
   $('#metric-resolved').textContent = metrics.resolved;
@@ -201,7 +205,12 @@ refresh().catch((error) => {
 });
 setInterval(() => refresh().catch(() => {}), 60000);
 
-$('#try-chat').onclick = () => location.assign('/chat.html');
+$('#try-chat').onclick = () => {
+  if (source !== 'pilot') return location.assign('/chat.html');
+  const chat = conversations.find(c=>c.awb===selectedNdr?.awb);
+  const target = chat && !chat.outcome && !chat.closed_by_agent ? '/chat.html?id='+encodeURIComponent(chat.id) : '/chat.html';
+  window.open(target,'_blank','noopener');
+};
 
 async function syncChat() {
   const id = activeConversation?.id;
@@ -211,7 +220,12 @@ async function syncChat() {
   if (JSON.stringify(activeConversation) === JSON.stringify(data.conversation) && panel.dataset.timelineId === id) return;
   const draft = $('#chat-input').value;
   const editing = document.activeElement === $('#chat-input');
+  const changedStatus = activeConversation.status !== data.conversation.status;
   renderConversation(data.conversation, data.timeline);
+  if (changedStatus) {
+    conversations = conversations.map(c=>c.id===id?data.conversation:c);
+    renderQueue();
+  }
   $('#chat-input').value = draft;
   if (editing) $('#chat-input').focus();
 }

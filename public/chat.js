@@ -92,14 +92,69 @@ function escapeText(value = '') {
   return node.innerHTML;
 }
 
+const issueNames = {
+  CUSTOMER_NOT_REACHABLE:'Missed delivery', ADDRESS_ISSUE:'Address correction',
+  COD_NOT_READY:'Cash unavailable', CUSTOMER_REFUSED:'Delivery declined',
+  FUTURE_DELIVERY_REQUESTED:'New date requested'
+};
+function showShipments({shipments,total}) {
+  const picker = document.querySelector('#picker');
+  picker.hidden=false;
+  form.hidden=true;
+  body.hidden=true;
+  document.querySelector('#mode').textContent='Local pilot';
+  document.querySelector('#shipment-id').textContent='Delivery support';
+  document.querySelector('footer').textContent='Pilot data · Changes stay in the local simulator.';
+  const search=document.querySelector('#shipment-search');
+  const reason=document.querySelector('#pick-reason');
+  const language=document.querySelector('#pick-language');
+  const list=document.querySelector('#shipments');
+  for(const [value,label] of Object.entries(issueNames)) reason.add(new Option(label,value));
+  let limit=30;
+  function renderList() {
+    const query=search.value.trim().toLowerCase();
+    const matches=shipments.filter(s=>(!reason.value || s.reason===reason.value) &&
+      (!language.value || s.language===language.value) &&
+      [s.brand,s.awb,s.city].join(' ').toLowerCase().includes(query));
+    document.querySelector('#match-count').textContent = matches.length+' open · '+total+' in pack';
+    list.replaceChildren();
+    for(const s of matches.slice(0,limit)) {
+      const link=document.createElement('a');
+      link.href='/chat.html?id='+encodeURIComponent(s.id);
+      const title=document.createElement('strong');
+      title.textContent=s.brand+' · '+(s.city || 'Delivery');
+      const label=document.createElement('span');
+      label.textContent=(issueNames[s.reason] || 'Delivery')+' · '+({hi:'हिन्दी',ta:'தமிழ்',en:'English',hinglish:'Hinglish'}[s.language] || s.language);
+      const detail=document.createElement('small');
+      detail.textContent=s.awb+(s.started?' · Resume chat':'');
+      link.append(title,label,detail);
+      list.append(link);
+    }
+    if (!matches.length) list.textContent=shipments.length?'No open shipments match. Try another filter.':'No open shipments yet. Refresh after the next sync.';
+    if(matches.length>limit) {
+      const more=document.createElement('button');
+      more.textContent='Show more';
+      more.onclick=()=>{limit+=30;renderList();};
+      list.append(more);
+    }
+  }
+  for (const control of [search,reason,language]) control.oninput=()=>{limit=30;renderList();list.scrollTop=0;};
+  renderList();
+}
+
 function render() {
   const heading = {hi:'आपकी डिलीवरी',ta:'உங்கள் டெலிவரி',hinglish:'Aapki delivery'}[conversation.language] || 'Your delivery';
   body.innerHTML = `<div class="intro"><img src="/van.svg" alt="" width="166" height="69"><h1>${heading}</h1></div>` + (conversation.messages || []).map((message) => {
     const role = message.role === 'customer' ? 'customer' : message.role === 'human' ? 'human' : 'agent';
     return `<div class="bubble ${role}">${escapeText(message.text)}<time>${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time></div>`;
   }).join('');
+  if (conversation.pilot) {
+    body.querySelector('h1').textContent = conversation.brand + ' · ' + heading;
+    restart.textContent='Shipments';
+    document.querySelector('footer').textContent='Pilot shipment · Simulated changes only. Send STOP to opt out.';
+  }
   body.scrollTop = body.scrollHeight;
-  document.querySelector('#shipment-id').textContent = `${conversation.demo ? 'Demo · ' : ''}${conversation.awb}`;
+  document.querySelector('#shipment-id').textContent = `${conversation.demo && !conversation.pilot ? 'Demo · ' : ''}${conversation.awb}`;
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
   restart.hidden = !conversation.demo;
   const receipt = document.querySelector('#receipt');
@@ -114,15 +169,10 @@ function render() {
 async function load() {
   if (!conversationId) {
     const created = await fetch('/api/demo/chat',{method:'POST',headers:{'x-ops-password':sessionStorage.getItem('ops_key') || ''}});
-    if (created.ok) conversationId = (await created.json()).conversation_id;
-    else if (created.status === 404 && location.hostname === '127.0.0.1') {
-      // Older local pack servers only expose the already-opened pilot chats.
-      const feed = await (await fetch('/api/ndr')).json();
-      if (feed.source === 'pilot') {
-        const chats = await (await fetch('/api/conversations')).json();
-        conversationId = chats.conversations.find(c => c.status === 'active' && c.language === 'en' &&
-          c.ndr.reason_code === 'CUSTOMER_NOT_REACHABLE' && c.messages.length === 1)?.id;
-      }
+    if (created.ok) {
+      const data=await created.json();
+      if (data.shipments) return showShipments(data);
+      conversationId=data.conversation_id;
     }
     if (!conversationId) throw new Error('Open a shipment from the inbox to start this chat.');
     history.replaceState(null,'','/chat.html?id='+encodeURIComponent(conversationId));
@@ -177,6 +227,7 @@ form.addEventListener('submit', async (event) => {
 if (standalone) {
   practiceSend=startPractice(practiceAgent);
 } else load().then(() => {
+  if (!conversationId) return;
   setInterval(async () => {
     if (sending || document.hidden || input.disabled) return;
     try { await load(); }
