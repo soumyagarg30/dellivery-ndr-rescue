@@ -47,6 +47,7 @@ function startPractice(agent) {
       case 'stop': state.status='resolved'; break;
       case 'abuse': state.status='resolved'; reply=copy.abuse; break;
       case 'handoff': reply='This practice chat has no live staff. You can keep trying delivery changes here.'; break;
+      case 'clarify': reply=prompt; break;
       case 'greeting': reply=copy.greeting[state.reason]; break;
       case 'ask_slot': reply=prompt || copy.askSlot; break;
       case 'ask_address': reply=prompt || copy.askAddress; break;

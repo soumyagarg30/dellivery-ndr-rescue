@@ -1,6 +1,6 @@
 const http = require('node:http');
 const {policyFor,costPerChange} = require('./policy');
-const {infer} = require('./model');
+const {interpret,applySuggestion} = require('./understand');
 const local = require('./local-model');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -260,12 +260,27 @@ function respondToMessage(conversation,text) {
 async function handleTurn(conversation, text) {
   if (suppressed(conversation.ndr)) return [];
   let decision = classify(text, conversation);
-  const canInfer = !conversation.pendingAction && !conversation.human_takeover && !conversation.eval_mode;
+  const canInfer = !conversation.human_takeover && !decision.offTopic &&
+    ['redirect','ask_slot'].includes(decision.type) && (!conversation.eval_mode || process.env.EVAL_AI==='true');
   if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
   const language = detectLanguage(text, conversation.language);
   conversation.language = language;
   const copy = copyFor(language);
   if (suppressed(conversation.ndr)) return [];
+  let interpretation;
+  clearReminder(conversation);
+  if (canInfer) {
+    interpretation = await interpret(text,conversation);
+    if (suppressed(conversation.ndr)) return [];
+    if (interpretation && !conversation.human_takeover) {
+      decision = applySuggestion(interpretation,text,conversation,decision);
+      addTimeline(conversation.awb,'model.classified',interpretation);
+    }
+  }
+  if (['redirect','no_promise','greeting'].includes(decision.type)) {
+    if (conversation.pendingAction==='reattempt') conversation.slotDraft={...conversation.pendingPayload};
+    if (conversation.pendingAction==='address_update') conversation.addressDraft={...conversation.pendingPayload};
+  }
   if (decision.type !== 'confirm') {
     conversation.pendingAction = conversation.pendingPayload = conversation.pendingSummary = null;
   }
@@ -277,17 +292,6 @@ async function handleTurn(conversation, text) {
     addTimeline(conversation.awb, 'human.message.received', { conversation_id: conversation.id });
     return [];
   }
-  if (canInfer && !decision.offTopic && decision.type === 'redirect' && process.env.OPENAI_API_KEY) {
-    const result = await infer(text,conversation);
-    if (suppressed(conversation.ndr) || conversation.human_takeover) return [];
-    if (result) {
-      addTimeline(conversation.awb,'model.classified',result);
-      const mapped = {schedule:'ask_slot',handoff:'handoff',greeting:'greeting'};
-      if (result.intent === 'payment' && conversation.ndr.reason_code === 'COD_NOT_READY') {
-        decision = classify('online payment',conversation);
-      } else if (Object.hasOwn(mapped,result.intent)) decision.type = mapped[result.intent];
-    }
-  }
   const policy = policyFor(conversation.ndr.brand);
   if (decision.type !== 'stop' && decision.type !== 'abuse' &&
       (!policy.languages.includes(language) || (decision.action && !policy.actions.includes(decision.action)))) {
@@ -295,9 +299,12 @@ async function handleTurn(conversation, text) {
     decision = {type:'handoff'};
   }
   let reply;
-  conversation.last_model = null;
+  conversation.last_model = interpretation?.model || null;
   try {
     switch (decision.type) {
+      case 'clarify':
+        reply = decision.prompt;
+        break;
       case 'greeting':
         reply = copy.greeting[conversation.ndr.reason_code] || copy.redirect;
         break;
@@ -390,7 +397,7 @@ async function handleTurn(conversation, text) {
       reply = generated.text;
       addTimeline(conversation.awb,'model.question',{model:generated.model,task:generated.task});
       conversation.last_model = generated.model;
-    } else conversation.last_model = null;
+    }
   }
   if (reply && decision.notice) reply = decision.notice + ' ' + reply;
   if (reply) addMessage(conversation, 'agent', reply);
@@ -402,9 +409,11 @@ async function serve(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
   const isEvalRoute = pathname.startsWith('/api/eval/');
+  const publicDemo = process.env.PUBLIC_DEMO === 'true' && !process.env.TMS_API_KEY && !pilotIds &&
+    pathname === '/api/demo/chat' && req.method === 'POST';
   const isWebhook = pathname === '/api/webhooks/tms';
   const isCustomerChat = pathname.startsWith('/api/chat/');
-  if (pathname.startsWith('/api/') && !isEvalRoute && !isWebhook && !isCustomerChat && process.env.OPS_PASSWORD
+  if (pathname.startsWith('/api/') && !isEvalRoute && !isWebhook && !isCustomerChat && !publicDemo && process.env.OPS_PASSWORD
       && !constantTimeEqual(req.headers['x-ops-password'] || '', process.env.OPS_PASSWORD)) {
     return json(res, 401, { error: 'Operations access is required' });
   }
@@ -437,6 +446,7 @@ async function serve(req, res) {
       return json(res,200,{shipments,total:pilotIds.size});
     }
     if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
+    if (publicDemo && byAwb.size >= 1000) return json(res,429,{error:'Demo capacity reached'});
     const ndr = {...DEMO_NDRS[0], awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
     const conversation = createConversation(ndr);
     return json(res, 200, {conversation_id:conversation.id});
@@ -471,7 +481,7 @@ async function serve(req, res) {
   const customerChat = pathname.match(/^\/api\/chat\/([^/]+)$/);
   if (customerChat && req.method === 'GET') {
     const conversation = findConversation(customerChat[1]);
-    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    if (!conversation || conversation.eval_mode) return json(res, 404, { error: 'Conversation not found' });
     const recovered = recoverLandmark(conversation);
     return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || suppressed(conversation.ndr)),
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
@@ -487,7 +497,7 @@ async function serve(req, res) {
   const customerMessage = pathname.match(/^\/api\/chat\/([^/]+)\/messages$/);
   if (customerMessage && req.method === 'POST') {
     const conversation = findConversation(customerMessage[1]);
-    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    if (!conversation || conversation.eval_mode) return json(res, 404, { error: 'Conversation not found' });
     const body = await readBody(req);
     if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
     return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
@@ -495,7 +505,7 @@ async function serve(req, res) {
   if (req.method === 'POST' && pathname === '/api/eval/conversations') {
     if (!EVAL_ENABLED) return json(res, 404, { error: 'Evaluation routes are disabled' });
     const body = await readBody(req);
-    if (!body.awb || !body.tms_api_key) return json(res, 400, { error: 'awb and tms_api_key are required' });
+    if (typeof body.awb!=='string' || typeof body.tms_api_key!=='string' || !body.awb || !body.tms_api_key) return json(res, 400, { error: 'awb and tms_api_key are required' });
     const tms = clientFor(req, body.tms_api_key);
     try {
       const ndr = await tms.getNdr(body.awb);

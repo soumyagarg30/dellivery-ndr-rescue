@@ -1,6 +1,8 @@
 // Only approved vocabulary crosses this boundary. Never send arbitrary chat,
 // stored transcript, shipment identifiers, addresses or customer fields.
-const vocabulary = new Set(('hello hi hey help please need want speak call person human agent representative support executive someone ' +
+const vocabulary = new Set(('morning afternoon evening sunrise sunset dawn dusk midday sundown daylight shift commute gym tea breakfast coffee supper school kids dinner lunch before after later early once back get leave off ends past opens closes hours during break only by until available unavailable without never can cannot wont dont reach receive accept parcel package bring drop collect prefer would could rather instead make it one first second last same earlier other next usual as discussed previously said already told landmark address location staff real operator assistant chat transfer connect trouble difficult busy brother family check ask wait unsure maybe ' +
+  'mummy papa shaam subah dopahar parso baad wapas aaunga aana nahi bhejna delivery waqt pata pehle raat din शाम सुबह दोपहर नहीं पता நாளை இன்று மாலை காலை மதியம் முடியாது முகவரி ' +
+  'hello hi hey help please need want speak call person human agent representative support executive someone ' +
   'change shift reschedule deliver delivery later another day date time available away out home work office after before lunch dinner breakfast noon tonight night early late tomorrow today next week weekend come send ' +
   'cash money online pay card link digital payment upi cod no not dont cannot ' +
   'bhai ghar pe hu mein se kisi baat karni hai insaan banda madad chahiye kal aaj raat din baad bhejo ' +

@@ -243,6 +243,60 @@ function recoverLandmark(c) {
   return landmarkAnswer(answer.text);
 }
 
+// These edits carry fields across turns, but never carry authorization to write.
+function clarify(text, c, language, copy) {
+  const say = (en,hi,hinglish,ta) => ({en,hi,hinglish,ta})[language] || en;
+  const ask = prompt => ({type:'clarify',language,copy,prompt});
+  const draft = c.addressDraft;
+  const pending = c.pendingPayload;
+  const later = /\b(?:let me (?:ask|check|confirm)|need to (?:ask|check)|not sure|maybe|wait a (?:moment|minute)|hold on|don.t cancel|do not cancel|don.t return|don.t send it back|pehle pooch|puch ke|pata nahi)\b|पूछ कर|पता नहीं|தெரியவில்லை|கேட்டுவிட்டு/i;
+  if (later.test(text)) {
+    c.paused = true;
+    return ask(say('Nothing has changed. Check with your family and tell me when you’re ready.', 'अभी कोई बदलाव नहीं हुआ है। पूछकर बता दीजिए।','Abhi kuch change nahi hua. Check karke bata dena.','இன்னும் எதையும் மாற்றவில்லை. கேட்டுவிட்டுச் சொல்லுங்கள்.'));
+  }
+  if (c.paused && positive(text) && !c.pendingAction) {
+    return ask(say('Would you like to receive the parcel or return it?', 'पार्सल लेना है या वापस भेजना है?', 'Parcel lena hai ya wapas bhejna hai?', 'பார்சலைப் பெற வேண்டுமா அல்லது திருப்பி அனுப்ப வேண்டுமா?'));
+  }
+  c.paused=false;
+  if (/\b(?:already (?:told|gave|shared|sent|said)|told you|said earlier|repeat that|what (?:did i|have you)|remind me|same as before|pehle hi|bata diya)\b|पहले ही|ஏற்கனவே/i.test(text)) {
+    if (c.pendingAction && pending && c.pendingSummary) {
+      return {type:'propose',action:c.pendingAction,payload:pending,summary:c.pendingSummary,language,copy};
+    }
+    if (draft) {
+      const known=[draft.line1,draft.landmark,draft.pincode].filter(Boolean).join(' · ');
+      const question = {
+        street:say('What is the house number and street?', 'मकान नंबर और गली?', 'House number aur street?', 'வீட்டு எண், தெரு?'),
+        landmark:say('Which landmark is nearby?', 'पास की पहचान?', 'Paas ka landmark?', 'அருகில் என்ன உள்ளது?'),
+        pin:say('I only need the six-digit PIN code now.', 'अब सिर्फ छह अंकों का पिनकोड चाहिए।','Ab bas 6 digit ka PIN code chahiye.', 'ஆறு இலக்க அஞ்சல் குறியீடு மட்டும் தேவை.')
+      }[addressField(draft)];
+      return ask([known,question].filter(Boolean).join('\n'));
+    }
+    if (c.slotDraft) return ask([c.slotDraft.date || c.slotDraft.slot,copy.askSlot].join('\n'));
+  }
+  if (c.pendingAction==='reattempt' && pending && /^(?:change|edit|change (?:the )?time|different time|बदलें|மாற்றவும்)[.!]?$/i.test(text)) {
+    c.slotDraft={date:pending.date};
+    return ask(say('Which time would you prefer on','कौन सा समय ठीक रहेगा','Kaunsa time theek rahega','எந்த நேரம் வசதியாக இருக்கும்')+' '+pending.date+'?');
+  }
+  if (c.pendingAction==='address_update' && pending?.line1 && /^(?:change|edit|change address|बदलें|மாற்றவும்)[.!]?$/i.test(text)) {
+    c.addressDraft={...pending};
+    return ask(say('Which part should I correct — the house and street, landmark or PIN code?', 'मकान, लैंडमार्क या पिनकोड में क्या बदलना है?', 'House, landmark ya PIN code mein kya badalna hai?', 'வீட்டு எண், அடையாளம் அல்லது அஞ்சல் குறியீடு எதை மாற்ற வேண்டும்?'));
+  }
+  const old = draft || (c.pendingAction==='address_update' ? pending : null);
+  if (old?.line1 && /^(?:change |update |correct )?(?:the )?(?:landmark|लैंडमार्क|அடையாளம்)$/i.test(text)) {
+    c.addressDraft={...old,landmark:undefined};
+    return ask(say('What’s the new landmark?', 'नया लैंडमार्क क्या है?', 'Naya landmark kya hai?', 'புதிய அடையாளம் என்ன?'));
+  }
+  if (old?.line1 && /^(?:change |update |correct )?(?:the )?(?:pin ?code|pin|पिनकोड|அஞ்சல் குறியீடு)$/i.test(text)) {
+    c.addressDraft={...old,pincode:undefined};
+    return ask(say('What’s the new six-digit PIN code?', 'नया पिनकोड क्या है?', 'Naya PIN code kya hai?', 'புதிய அஞ்சல் குறியீடு என்ன?'));
+  }
+  if (old && !addressField(old) && !parseAddress(text).pinCandidate && !parseAddress(text).landmark &&
+      !/\d/.test(text) && !has(words.refusal,text) && !has(words.prepaid,text) && dayOffset(text)===null && !slotFor(text)) {
+    return ask(say('Tell me which detail to change, for example “landmark” or “PIN code”.','कौन सी जानकारी बदलनी है?', 'Kaunsi detail change karni hai?', 'எந்த விவரத்தை மாற்ற வேண்டும்?'));
+  }
+  return null;
+}
+
 function classify(text, conversation) {
   const language = detectLanguage(text, conversation.language);
   const copy = copyFor(language);
@@ -260,6 +314,8 @@ function classify(text, conversation) {
   if (conversation.pendingAction && positive(text)) {
     return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
   }
+  const followUp = clarify(text,conversation,language,copy);
+  if (followUp) return followUp;
   if (/^(?:no|change|edit|nahi|बदलें|नहीं|மாற்றவும்|இல்லை)[.!]?$/i.test(text)) {
     conversation.slotDraft = conversation.addressDraft = null;
     return { type: 'revise', language, copy };
@@ -293,7 +349,10 @@ function classify(text, conversation) {
   }
   const continuing = field && !switching && !/\d{7,}/.test(text);
   if (continuing || address.pinCandidate || address.landmark || (address.line1 && (draft || conversation.ndr.reason_code === 'ADDRESS_ISSUE') && dayOffset(text) === null) || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
-    const line1 = address.line1 || draft?.line1;
+    let line1 = address.line1 || draft?.line1;
+    const unit = text.match(/^(?:(?:same address|actually|just|only|change|bas|same address bas)[, ]+)*(?:flat|house|unit|apartment|मकान|फ्लैट)\s*(?:number|no\.?|is|to|#)?\s*([A-Za-z]?\d{1,4}[A-Za-z]?)(?: hai)?[.!]?$/i);
+    const previousLine = draft?.line1 || (/same address/i.test(text) ? conversation.ndr.address?.line1 : null);
+    if (unit && previousLine && /\d/.test(previousLine)) line1 = previousLine.replace(/[A-Za-z]?\d{1,4}[A-Za-z]?/,unit[1]);
     const landmark = address.landmark || draft?.landmark;
     const pin = address.pinCandidate ? address.pin : draft?.pincode;
     if (pin && line1 && landmark && /\d/.test(line1)) {
@@ -331,9 +390,15 @@ function candidate(text, language, conversation) {
   // A correction after a comma or "but" supersedes an earlier unavailable day.
   const parts = text.split(/[,;]|\b(?:but|instead|lekin)\b/i);
   const correction = parts.at(-1);
-  if (parts.length > 1 && dayOffset(correction) !== null) text = correction;
+  if (parts.length > 1 && dayOffset(correction) !== null && /not|nahi|can't|instead|but|rather|nahin|नहीं|இல்லை/i.test(text)) text = correction;
   let offset = dayOffset(text);
   let slot = slotFor(text);
+  const hour=text.match(/\b(?:after|around|at|by|from)?\s*(1[0-2]|[1-9])(?::[0-5]\d)?\s*(am|pm)\b/i);
+  if (!slot && hour) {
+    const h=Number(hour[1])%12+(hour[2].toLowerCase()==='pm'?12:0);
+    if (h>=8 && h<21) slot=h<12?'morning':h<17?'afternoon':'evening';
+  }
+  if (offset===null && /\b(?:next day|tmrw|tmr|tomorow)\b/i.test(text)) offset=1;
   if (!slot && /\b(?:after work|after office|tonight|after 6 ?pm|raat ko|sham ko)\b/i.test(text)) slot = 'evening';
   if (!slot && /\b(?:before noon|before lunch)\b/i.test(text)) slot = 'morning';
   if (!slot && /\b(?:after lunch|post lunch)\b/i.test(text)) slot = 'afternoon';

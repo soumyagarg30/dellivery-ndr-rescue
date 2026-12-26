@@ -148,6 +148,7 @@ function render() {
     const role = message.role === 'customer' ? 'customer' : message.role === 'human' ? 'human' : 'agent';
     return `<div class="bubble ${role}">${escapeText(message.text)}<time>${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time></div>`;
   }).join('');
+  if (conversation.demo && !standalone && !conversation.pilot) document.querySelector('footer').textContent='Demo · Use fictional details only. No real deliveries.';
   if (conversation.pilot) {
     body.querySelector('h1').textContent = conversation.brand + ' · ' + heading;
     restart.textContent='Shipments';
@@ -174,6 +175,7 @@ async function load() {
       if (data.shipments) return showShipments(data);
       conversationId=data.conversation_id;
     }
+    if (conversationId && location.protocol==='https:') document.querySelector('footer').textContent='Public demo · Use fictional details only. No real deliveries.';
     if (!conversationId) throw new Error('Open a shipment from the inbox to start this chat.');
     history.replaceState(null,'','/chat.html?id='+encodeURIComponent(conversationId));
   }
