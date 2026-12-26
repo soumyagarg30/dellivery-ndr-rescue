@@ -311,6 +311,12 @@ async function serve(req, res) {
       cost_per_rescued_inr: Number(process.env.COST_PER_RESCUE_INR || 0)
     });
   }
+  if (req.method === 'POST' && pathname === '/api/demo/chat') {
+    if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
+    const ndr = {...DEMO_NDRS[0], awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
+    const conversation = createConversation(ndr);
+    return json(res, 200, {conversation_id:conversation.id});
+  }
   if (req.method === 'GET' && pathname === '/api/ndr') {
     const status = url.searchParams.get('status') || 'open';
     const tms = clientFor(req);
@@ -321,7 +327,8 @@ async function serve(req, res) {
       }
       return json(res, 200, { events: ndrCache.data, source: 'tms' });
     }
-    return json(res, 200, { events: DEMO_NDRS, source: 'demo' });
+    const demos = Object.values(state.conversations).filter(c => c.key_source === 'demo' && c.awb.startsWith('DEMO-'));
+    return json(res, 200, { events: [...demos.reverse().map(c => c.ndr), ...DEMO_NDRS], source: 'demo' });
   }
   if (req.method === 'GET' && pathname === '/api/conversations') {
     const conversations = Object.values(state.conversations).map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));

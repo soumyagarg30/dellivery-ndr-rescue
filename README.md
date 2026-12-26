@@ -48,3 +48,9 @@ English, Hindi, Hinglish and Tamil rules cover scheduling, addresses, prepaid re
 ## AI usage log
 
 Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, regression tests, documentation and deployment configuration. Verification used synthetic pilot examples and local HTTP fixtures. The running agent uses deterministic rules and sends no messages to an LLM.
+
+## Chatbot walkthrough
+
+Select **Try chatbot ↗** in the demo inbox for a fresh synthetic shipment. Use a suggested reply or type a request, then choose **Change** or **Yes**. For multilingual examples use **Start chat** on a Hindi, Hinglish or Tamil shipment and open **Customer chat ↗**. The chat follows the shipment preference and detects script changes. Select **Talk to a person** to flag the conversation for the desk. Open it in the inbox to reply. Both active views check for new messages every three seconds. STOP closes the chat silently. Demo sessions persist and count towards demo metrics.
+
+CI uses Chrome and a test-only Playwright package for a narrow-screen walkthrough of corrections, confirmation, human handoff and STOP.

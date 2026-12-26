@@ -1,0 +1,24 @@
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;height:100dvh;background:#edf1fa;color:#152544;font:15px/1.5 system-ui,sans-serif}
+main{display:flex;flex-direction:column;width:min(100vw,490px);height:min(94dvh,810px);background:white;border-radius:24px;box-shadow:0 22px 70px #16306120;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:20px;background:#14213f;color:white}
+.mark{background:#536ef0;font-size:20px;font-weight:800;border-radius:12px;padding:5px 10px}
+small{display:block;color:#cbdaff;font-size:12px;overflow-wrap:anywhere}
+#mode{margin-left:auto;border-radius:18px;background:#ffffff17;padding:5px 10px;font-size:12px;white-space:nowrap}
+#chat-body{flex:1;overflow:auto;padding:22px 16px 0;background:#f5f7fc}
+.bubble{width:fit-content;max-width:88%;padding:12px 15px;border-radius:4px 17px 17px;background:white;box-shadow:0 2px 5px #1129570d;margin-bottom:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.customer{background:#405bdd;color:white;margin-left:auto;border-radius:17px 4px 17px 17px}
+.human{background:#dff6ed;color:#154630}
+time{display:block;text-align:right;font-size:11px;opacity:.75;margin-top:5px}
+#replies{display:flex;flex-wrap:wrap;gap:7px;padding:12px 15px;background:#f5f7fc;max-height:32dvh;overflow:auto}
+#customer-status{font-size:13px;text-align:center;padding:8px;color:#475673}
+#customer-status:empty,#replies:empty,[hidden]{display:none}
+button,input{font:inherit;border-radius:12px;padding:10px 14px}
+button{background:#405bdd;color:white;border:none;cursor:pointer;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+#replies button{font-size:13px;background:white;color:#334cc9;border:1px solid #c6cff8;padding:9px 12px;border-radius:20px}
+#replies button:hover{background:#e6ebff}
+form{display:flex;padding:15px 15px 8px;gap:8px}
+input{min-width:0;flex:1;border:1px solid #d4dbeb;font-size:16px}
+footer{text-align:center;color:#5f6f88;font-size:11px;padding:4px 6px max(14px,env(safe-area-inset-bottom))}
+@media(max-width:520px){main{height:100dvh;border-radius:0}}

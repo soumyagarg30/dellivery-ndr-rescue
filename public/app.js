@@ -48,7 +48,7 @@ function renderQueue() {
   $('#nav-count').textContent = rows.filter((row) => !activeByAwb.has(row.awb)).length;
   $('#ndr-list').innerHTML = rows.length ? rows.map((event) => {
     const conversation = activeByAwb.get(event.awb);
-    const eventStatus = conversation?.outcome ? 'Resolved' : conversation ? 'Active' : 'Needs contact';
+    const eventStatus = conversation?.outcome ? 'Resolved' : conversation?.status === 'needs_ops' ? 'Needs help' : conversation ? 'Active' : 'Needs contact';
     const statusClass = conversation?.outcome ? 'done' : conversation ? 'active' : '';
     return `<article class="ndr-row ${selectedNdr?.awb === event.awb ? 'selected' : ''}" data-awb="${escapeText(event.awb)}">
       <div class="ndr-main"><div class="ndr-top"><strong>${escapeText(event.awb)}</strong><span class="brand-label">${escapeText(event.brand || 'Brand')}</span></div>
@@ -62,12 +62,16 @@ function renderConversation(conversation, timeline = []) {
   activeConversation = conversation;
   const customerName = conversation.ndr?.customer?.name || `Customer · ${conversation.awb}`;
   const takeover = conversation.human_takeover;
+  const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
   $('#conversation-panel').innerHTML = `<div class="chat-head"><div class="chat-person"><div class="customer-avatar">✳</div><div><strong>${escapeText(customerName)}</strong><small>${escapeText(conversation.awb)} · ${escapeText(conversation.language || 'en')}</small></div></div>
     <div class="chat-actions"><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Human has taken over' : 'Take over'}</button><button class="small-button primary" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
     <div class="chat-body" id="chat-body"><div class="chat-date">TODAY · ${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
     <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="${takeover ? 'Reply to customer…' : 'Simulate a customer reply…'}" autocomplete="off"><button class="send-button">${takeover ? 'Send reply' : 'Send'}</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
+  $('#chat-form').hidden = closed;
+  if (closed) $('#chat-form').style.display = 'none';
+  $('#takeover-button').disabled = closed;
   $('#chat-body').scrollTop = $('#chat-body').scrollHeight;
   $('#close-chat').onclick = () => { activeConversation = null; $('#conversation-panel').innerHTML = '<div class="conversation-empty"><div class="empty-icon">✳</div><h3>Your rescue desk</h3><p>Select an NDR to start a multilingual conversation, or choose an active conversation from the inbox.</p></div>'; };
   $('#takeover-button').onclick = async () => {
@@ -103,6 +107,7 @@ async function refresh() {
     api('/api/ndr'), api('/api/conversations'), api('/api/metrics')
   ]);
   events = ndrData.events || [];
+  $('#try-chat').hidden = ndrData.source !== 'demo';
   source = ndrData.source;
   conversations = conversationData.conversations || [];
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
@@ -113,7 +118,7 @@ async function refresh() {
   $('#metric-time').textContent = metrics.median_minutes_to_resolve === null ? '—' : metrics.median_minutes_to_resolve;
   $('#metric-cost').textContent = `₹${Number(metrics.cost_per_rescued_inr || 0).toFixed(2)}`;
   renderQueue();
-  if (activeConversation) await openConversation(activeConversation.id).catch(() => {});
+  await syncChat();
 }
 
 $('#ndr-list').addEventListener('click', async (event) => {
@@ -165,3 +170,23 @@ refresh().catch((error) => {
   $('#ndr-list').innerHTML = `<div class="empty"><p>${escapeText(error.message)}<br><br>Check the TMS key or ops access password in connection settings.</p></div>`;
 });
 setInterval(() => refresh().catch(() => {}), 60000);
+
+$('#try-chat').onclick = async () => {
+  try {
+    const demo = await api('/api/demo/chat', {method:'POST'});
+    location.assign('/chat.html?id=' + encodeURIComponent(demo.conversation_id));
+  } catch (error) { alert(error.message); }
+};
+
+async function syncChat() {
+  const id = activeConversation?.id;
+  if (!id || document.hidden) return;
+  const data = await api('/api/conversations/detail?id=' + encodeURIComponent(id));
+  if (activeConversation?.id !== id || JSON.stringify(activeConversation) === JSON.stringify(data.conversation)) return;
+  const draft = $('#chat-input').value;
+  const editing = document.activeElement === $('#chat-input');
+  renderConversation(data.conversation, data.timeline);
+  $('#chat-input').value = draft;
+  if (editing) $('#chat-input').focus();
+}
+setInterval(() => syncChat().catch(() => {}), 3000);
