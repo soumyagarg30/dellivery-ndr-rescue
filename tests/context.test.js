@@ -71,3 +71,26 @@ test('no-key classifier resolves indirect availability, abstains on conflicts, a
   assert.equal(await interpret('after breakfast or before dinner',c,{}),null);
   assert.equal((await interpret('could someone from your team talk to me',c,{})).intent,'handoff');
 });
+test('accepts a landmark and PIN before the street, including an interruption',()=>{
+  const {send}=chat();
+  send('correct the address');
+  assert.match(send('police chowki').prompt,/police chowki.*house/i);
+  assert.match(send('why?').prompt,/driver.*\npolice chowki/i);
+  send('110001');
+  const d=send('12 MG Road');
+  assert.equal(d.action,'address_update');
+  assert.equal(d.payload.landmark,'police chowki');
+  assert.equal(d.payload.pincode,'110001');
+});
+test('pausing a proposal requires a new review before authorization',()=>{
+  for(const message of ['tomorrow evening','Flat 12 Lake Road near Library 110001']){
+    const {send}=chat();
+    const first=send(message);
+    assert.equal(first.type,'propose');
+    assert.equal(send('let me check').type,'clarify');
+    const again=send('yes');
+    assert.equal(again.type,'propose');
+    assert.deepEqual(again.payload,first.payload);
+    assert.equal(send('yes').type,'confirm');
+  }
+});

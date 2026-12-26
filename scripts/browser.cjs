@@ -30,6 +30,17 @@ async function run() {
     await page.locator('#chat-input').fill('STOP');
     await click('Send');
     await page.getByText('Conversation closed',{exact:true}).waitFor();
+    await page.locator('#scenario').selectOption('ADDRESS_ISSUE');
+    await page.getByText(/driver couldn’t find/).waitFor();
+    await page.locator('#chat-input').fill('police chowki');
+    await click('Send');
+    await page.getByText(/noted the landmark/).waitFor();
+    await page.route('**/api/chat/*',route=>route.fulfill({status:404,json:{error:'Expired'}}));
+    await page.reload();
+    await page.getByText('Read only',{exact:true}).waitFor();
+    await page.getByText(/noted the landmark/).waitFor();
+    assert.equal(await page.locator('#chat-form').isVisible(),false);
+    await page.unroute('**/api/chat/*');
     await page.setViewportSize({width:1360,height:860});
     await page.goto('http://127.0.0.1:3291/');
     await page.getByRole('button',{name:/Plum/}).click();

@@ -49,3 +49,4 @@ footer{text-align:center;color:#626e64;font-size:12px;padding:3px 7px max(16px,e
 #shipments span{font-size:14px}
 #shipments button{width:100%}
 #picker[hidden]{display:none}
+#practice[hidden]{display:none}

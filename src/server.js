@@ -291,6 +291,18 @@ async function handleTurn(conversation, text) {
       addTimeline(conversation.awb,'model.classified',interpretation);
     }
   }
+  if (decision.type === 'redirect' && !decision.offTopic) {
+    conversation.misses = (conversation.misses || 0) + 1;
+    if (conversation.misses === 2) {
+      const examples = {
+        en:'I’m missing a detail. Try “tomorrow morning”, “wrong address” or “talk to a person”.',
+        hi:'कुछ समझ नहीं आया। “कल सुबह”, “गलत पता” या “एजेंट से बात करें” लिखें।',
+        hinglish:'Samajh nahi aaya. “Kal subah”, “pata galat hai” ya “agent se baat” likhein.',
+        ta:'புரியவில்லை. “நாளை காலை”, “முகவரி தவறு” அல்லது “உதவியாளரிடம் பேச வேண்டும்” என எழுதவும்.'
+      };
+      decision = {type:'redirect', prompt:examples[language]};
+    } else if (conversation.misses >= 3) decision = {type:'handoff'};
+  } else conversation.misses = 0;
   if (['redirect','no_promise','greeting'].includes(decision.type)) {
     if (conversation.pendingAction==='reattempt') conversation.slotDraft={...conversation.pendingPayload};
     if (conversation.pendingAction==='address_update') conversation.addressDraft={...conversation.pendingPayload};
@@ -368,7 +380,7 @@ async function handleTurn(conversation, text) {
         reply = decision.prompt || copy.askSlot;
         break;
       case 'redirect':
-        reply = copy.redirect;
+        reply = decision.prompt || copy.redirect;
         break;
       case 'propose':
         conversation.slotDraft = conversation.addressDraft = null;
@@ -461,7 +473,10 @@ async function serve(req, res) {
     }
     if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
     if (publicDemo && byAwb.size >= 1000) return json(res,429,{error:'Demo capacity reached'});
-    const ndr = {...DEMO_NDRS[0], awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
+    const request = await readBody(req);
+    const template = DEMO_NDRS.find(row=>row.reason_code===request?.reason) || DEMO_NDRS[0];
+    const preferred_language = ['en','hi','hinglish','ta'].includes(request?.language) ? request.language : 'en';
+    const ndr = {...template, customer:{...template.customer,preferred_language}, awb:'DEMO-' + crypto.randomUUID().slice(0,12), brand:'Chatbot demo'};
     const conversation = createConversation(ndr);
     return json(res, 200, {conversation_id:conversation.id});
   }

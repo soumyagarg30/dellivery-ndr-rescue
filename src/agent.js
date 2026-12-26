@@ -251,10 +251,22 @@ function clarify(text, c, language, copy) {
   const pending = c.pendingPayload;
   const later = /\b(?:let me (?:ask|check|confirm)|need to (?:ask|check)|not sure|maybe|wait a (?:moment|minute)|hold on|don.t cancel|do not cancel|don.t return|don.t send it back|pehle pooch|puch ke|pata nahi)\b|पूछ कर|पता नहीं|தெரியவில்லை|கேட்டுவிட்டு/i;
   if (later.test(text)) {
+    // Retain the proposed details, never the permission to apply them.
+    if (c.pendingAction === 'address_update') c.addressDraft = {...pending};
+    if (c.pendingAction === 'reattempt') c.slotDraft = {...pending};
     c.paused = true;
     return ask(say('Nothing has changed. Check with your family and tell me when you’re ready.', 'अभी कोई बदलाव नहीं हुआ है। पूछकर बता दीजिए।','Abhi kuch change nahi hua. Check karke bata dena.','இன்னும் எதையும் மாற்றவில்லை. கேட்டுவிட்டுச் சொல்லுங்கள்.'));
   }
   if (c.paused && positive(text) && !c.pendingAction) {
+    c.paused=false;
+    if (draft && !addressField(draft)) {
+      const {line1,landmark,pincode}=draft;
+      return {type:'propose',action:'address_update',payload:draft,summary:`${line1}, landmark ${landmark}, pincode ${pincode}`,language,copy};
+    }
+    if (c.slotDraft?.date && c.slotDraft.slot) {
+      return {type:'propose',action:'reattempt',payload:c.slotDraft,summary:`${c.slotDraft.date}, ${c.slotDraft.slot}`,language,copy};
+    }
+    if (draft || c.slotDraft) return clarify('remind me', c, language, copy);
     return ask(say('Would you like to receive the parcel or return it?', 'पार्सल लेना है या वापस भेजना है?', 'Parcel lena hai ya wapas bhejna hai?', 'பார்சலைப் பெற வேண்டுமா அல்லது திருப்பி அனுப்ப வேண்டுமா?'));
   }
   c.paused=false;
@@ -311,6 +323,11 @@ function classify(text, conversation) {
   if (/\b(cricket|score|match|weather|movie|football|joke|politics)\b|मैच|मौसम|மேட்ச்|வானிலை/i.test(text)) {
     return {type:'redirect',language,copy,offTopic:true};
   }
+  if (conversation.addressDraft && /^(?:why|what for|why do you need (?:this|that|it|my pin|a landmark)|kyun|क्यों|ஏன்)[?!. ]*$/i.test(text)) {
+    const reason = {en:'The driver needs these details to find the right building.',hi:'ड्राइवर को सही इमारत ढूँढने के लिए यह जानकारी चाहिए।',hinglish:'Driver ko sahi building dhundhne mein madad milegi.',ta:'சரியான கட்டிடத்தைக் கண்டுபிடிக்க இந்த விவரங்கள் தேவை.'};
+    const next=clarify('remind me',conversation,language,copy);
+    return {...next,prompt:reason[language]+'\n'+next.prompt};
+  }
   if (conversation.pendingAction && positive(text)) {
     return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
   }
@@ -330,8 +347,11 @@ function classify(text, conversation) {
   const recovered = recoverLandmark(conversation);
   if (recovered) draft.landmark = recovered;
   const field = addressField(conversation.addressDraft);
+  const place = /\b(?:chowki|chowky|station|temple|mandir|masjid|mosque|church|school|hospital|clinic|mall|park|bank|library|petrol pump|bus stop|pharmacy|gurudwara|gurdwara|market)\b|चौकी|थाना|मंदिर|स्कूल|अस्पताल|கோவில்|காவல் நிலையம்|பள்ளி|மருத்துவமனை/i;
   const switching = dayOffset(text)!==null || slotFor(text) || has(words.refusal,text) || has(words.prepaid,text);
-  if (field === 'landmark' && !switching && !address.landmark && !/\d{7,}/.test(text)) {
+  const earlyLandmark = !draft?.landmark && !address.line1 && place.test(text) &&
+    (field || conversation.ndr.reason_code === 'ADDRESS_ISSUE');
+  if ((field === 'landmark' || earlyLandmark) && !switching && !address.landmark && !/\d{7,}/.test(text)) {
     const bare = landmarkAnswer(text);
     if (bare && !/^(?:flat|house|plot|apartment|unit|street)\b/i.test(bare)) {
       address.landmark = bare;
@@ -369,6 +389,10 @@ function classify(text, conversation) {
       ta:['வீட்டு எண்ணும் தெருவின் பெயரும் என்ன?', 'அருகில் உள்ள அடையாளம் என்ன?', 'ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.']
     };
     let prompt = questions[language][missing];
+    if (missing === 0 && address.landmark) {
+      const prefix = {en:'I’ve noted the landmark',hi:'लैंडमार्क मिल गया',hinglish:'Landmark mil gaya',ta:'அடையாளத்தைக் குறித்துக்கொண்டேன்'};
+      prompt = `${prefix[language]} · ${landmark}. ${prompt}`;
+    }
     if (language === 'en' && missing === 2 && !address.pinCandidate) {
       prompt = address.landmark ? 'Got it. What’s the six-digit PIN code for this address?' : 'What’s the six-digit delivery PIN code?';
     }

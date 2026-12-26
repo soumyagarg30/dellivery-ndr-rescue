@@ -167,9 +167,51 @@ function render() {
   form.querySelector('button').disabled = closed || sending;
 }
 
+// A single read-only copy for this tab. Never cache a shipment or resend turns.
+const archiveKey = 'relay-demo-last';
+function showArchive() {
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(archiveKey)); } catch { return false; }
+  if (!saved || saved.id !== conversationId || !Array.isArray(saved.messages)) return false;
+  body.replaceChildren();
+  for (const message of saved.messages) {
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble ' + (message.role === 'customer' ? 'customer' : 'agent');
+    bubble.textContent = message.text;
+    body.append(bubble);
+  }
+  document.querySelector('#shipment-id').textContent = 'Demo history';
+  document.querySelector('#mode').textContent = 'Read only';
+  document.querySelector('#practice').hidden = true;
+  form.hidden = input.disabled = true;
+  replies.replaceChildren();
+  restart.hidden = false;
+  statusLine.textContent = 'This demo expired. Start a new chat to try again.';
+  document.querySelector('footer').textContent = 'Saved in this tab only. No messages were resent.';
+  body.scrollTop = body.scrollHeight;
+  return true;
+}
+function setupDemo() {
+  if (!conversation.demo || conversation.pilot || !conversation.awb.startsWith('DEMO-')) return;
+  const issue = document.querySelector('#scenario');
+  const lang = document.querySelector('#language');
+  if (document.querySelector('#practice').hidden) {
+    document.querySelector('#practice').hidden = false;
+    issue.value = conversation.reason;
+    lang.value = conversation.language;
+    issue.onchange = lang.onchange = () => {
+      location.assign('/chat.html?' + new URLSearchParams({reason:issue.value,language:lang.value}));
+    };
+  }
+  try {
+    sessionStorage.setItem(archiveKey,JSON.stringify({id:conversationId,messages:conversation.messages.slice(-80)}));
+  } catch { /* Storage may be disabled. Chat still works. */ }
+}
+
 async function load() {
   if (!conversationId) {
-    const created = await fetch('/api/demo/chat',{method:'POST',headers:{'x-ops-password':sessionStorage.getItem('ops_key') || ''}});
+    const created = await fetch('/api/demo/chat',{method:'POST',headers:{'Content-Type':'application/json','x-ops-password':sessionStorage.getItem('ops_key') || ''},
+      body:JSON.stringify({reason:query.get('reason'),language:query.get('language')})});
     if (created.ok) {
       const data=await created.json();
       if (data.shipments) return showShipments(data);
@@ -182,11 +224,13 @@ async function load() {
   const current = ++revision;
   const response = await fetch(`/api/chat/${encodeURIComponent(conversationId)}`);
   const data = await response.json();
+  if (response.status === 404 && current === revision && showArchive()) return;
   if (!response.ok) throw new Error(data.error || 'Unable to load chat.');
   if (current !== revision) return;
   if (statusLine.textContent.startsWith('Connection lost')) statusLine.textContent = '';
   if (JSON.stringify(conversation) === JSON.stringify(data.conversation)) return;
   conversation = data.conversation;
+  setupDemo();
   render();
 }
 

@@ -10,7 +10,11 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 The Render sandbox uses fictional test shipments and a lightweight nearest-neighbour intent classifier with local rules. It can infer a time from phrases such as “after breakfast” after a day has been chosen. Ambiguous changes need a separate confirmation. The free server has no Qwen process or paid model key. Free instances may take a minute to wake and lose local data on restart. Only use fictional details. The generated OPS_PASSWORD is in the service environment on Render. Use Settings in the desk to sign in.
 
-PUBLIC_DEMO=true lets anyone create a synthetic chat only if the server has no TMS key. EVAL_ENABLED=true enables both grading hooks. EVAL_AI defaults to false, leaving rules and the built-in classifier available without paid requests. Use `node scripts/public-check.cjs` to run a small hosted smoke test with fictional data. It creates two demo conversations and verifies the API and operator access checks.
+[Try an address correction](https://dellivery-ndr-rescue-h81r.onrender.com/chat.html?reason=ADDRESS_ISSUE&language=en). Use the two menus to start a new scenario or change the starting language. Try sending “police chowki”, “why?”, “560001” and “12 MG Road” separately. Check the summary before confirming. If three consecutive messages cannot be understood, the server queues the conversation for a human. The public demo has no dedicated staff.
+
+The demo keeps up to 80 messages from the most recent fictional chat in session storage for this tab. If the server loses that chat, reopening the same URL in that tab displays a read-only copy. Closing the tab or starting another demo can remove it. Sandbox and pilot conversations are excluded. This does not preserve server-side actions or opt-outs across a free hosting restart.
+
+PUBLIC_DEMO=true lets anyone create a synthetic chat only if the server has no TMS key. EVAL_ENABLED=true enables both grading hooks. EVAL_AI defaults to false, leaving rules and the built-in classifier available without paid requests. Use `node scripts/public-check.cjs` to run a small hosted smoke test with fictional data. It creates several demo conversations and verifies the API and operator access checks.
 
 ## [Try the chat in your browser](https://soumyagarg30.github.io/dellivery-ndr-rescue/)
 
