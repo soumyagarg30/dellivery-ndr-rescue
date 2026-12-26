@@ -37,6 +37,8 @@ async function run(){
     await once(app.stdout,'data');
     for (let n=0;n<80 && !(await api('ndr')).feed.last_success;n++) await wait(100);
     assert.equal((await api('ndr')).events.length,2);
+    const health=await fetch('http://127.0.0.1:3292/health').then(r=>r.json());
+    assert.equal(health.intake,'ready');
     const demo = await fetch('http://127.0.0.1:3292/api/demo/chat',{method:'POST'});
     assert.equal(demo.status,200);
     const path='chat/'+(await demo.json()).conversation_id;

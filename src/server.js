@@ -447,7 +447,15 @@ async function serve(req, res) {
   if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
     return json(res, 503, { error: 'Configure OPS_PASSWORD before exposing the operations console' });
   }
-  if (req.method === 'GET' && pathname === '/health') return json(res, 200, { ok: true, version:process.env.RENDER_GIT_COMMIT?.slice(0,7) });
+  if (req.method === 'GET' && pathname === '/health') {
+    const health = {ok:true,version:process.env.RENDER_GIT_COMMIT?.slice(0,7)};
+    // Expose readiness without publishing shipment records or operator metrics.
+    if (automated && !pilotIds) {
+      health.intake = feed.failed ? 'retrying' : !feed.last_success ? 'syncing' :
+        deskChats().some(c=>c.key_source==='server') ? 'ready' : 'empty';
+    }
+    return json(res,200,health);
+  }
   if (req.method === 'GET' && pathname === '/api/metrics') {
     const conversations = deskChats();
       const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
