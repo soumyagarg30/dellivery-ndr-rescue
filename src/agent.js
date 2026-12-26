@@ -288,6 +288,17 @@ function candidate(text, language, conversation) {
       offset = [0,1,2,3].find(i => effectiveDayOffset(i) === i && localDate(i) === previous.date) ?? null;
     }
     slot ||= previous?.slot;
+    const sunday = offset !== null && effectiveDayOffset(offset) !== offset;
+    const notice = sunday ? {
+      en:'We don’t deliver on Sundays. Monday is the next option.',
+      hi:'रविवार को डिलीवरी नहीं होती। अगला विकल्प सोमवार है।',
+      hinglish:'Sunday ko delivery nahi hoti. Monday agla option hai.',
+      ta:'ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. அடுத்த நாள் திங்கள்.'
+    }[language] : '';
+    if (offset !== null && effectiveDayOffset(offset)>3) {
+      conversation.slotDraft=null;
+      return {type:'ask_slot',language,copy:copyFor(language)};
+    }
     if (offset === null || !slot) {
       conversation.slotDraft = {slot,date:offset === null ? null : localDate(offset)};
       const prompts = {
@@ -296,14 +307,14 @@ function candidate(text, language, conversation) {
         hinglish:['Kaunsa din theek rahega?', 'Subah, dopahar ya shaam?'],
         ta:['எந்த நாள் வசதியாக இருக்கும்?', 'காலை, மதியம் அல்லது மாலை?']
       };
-      return {type:'ask_slot',language,prompt:prompts[language][slot ? 0 : 1],copy:copyFor(language)};
+      return {type:'ask_slot',language,notice,prompt:prompts[language][slot ? 0 : 1],copy:copyFor(language)};
     }
     conversation.slotDraft = null;
     const actualOffset = effectiveDayOffset(offset);
     if (actualOffset > 3) return { type: 'ask_slot', language, copy: copyFor(language) };
     const date = localDate(actualOffset);
     const payload = { date, slot, note: 'Customer confirmed via delivery chat' };
-    return { type: 'propose', action: 'reattempt', payload, summary: `${formatSlot(language, actualOffset, slot)} (${date})`, language, copy: copyFor(language) };
+    return { type: 'propose', action: 'reattempt', payload, notice, summary: `${formatSlot(language, actualOffset, slot)} (${date})`, language, copy: copyFor(language) };
   }
   if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
     return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy: copyFor(language) };

@@ -52,7 +52,7 @@ function startPractice(agent) {
       case 'no_promise': reply=copy.noPromise; break;
       default: reply=copy.redirect;
     }
-    if (reply) add('agent',reply);
+    if (reply) add('agent',decision.notice ? decision.notice + ' ' + reply : reply);
     input.value='';
     refresh();
     if (!input.disabled) input.focus();

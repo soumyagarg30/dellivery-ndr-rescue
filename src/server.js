@@ -1,6 +1,7 @@
 const http = require('node:http');
 const {policyFor,costPerChange} = require('./policy');
 const {infer} = require('./model');
+const local = require('./local-model');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -288,6 +289,7 @@ async function handleTurn(conversation, text) {
     decision = {type:'handoff'};
   }
   let reply;
+  conversation.last_model = null;
   try {
     switch (decision.type) {
       case 'greeting':
@@ -374,6 +376,17 @@ async function handleTurn(conversation, text) {
     reply = copy.error;
   }
   if (suppressed(conversation.ndr)) return [];
+  if (local.model && reply && !conversation.eval_mode && !conversation.human_takeover &&
+      (decision.type !== 'propose' || conversation.pendingAction === 'reattempt')) {
+    const generated = await local.question(text,conversation,decision);
+    if (suppressed(conversation.ndr) || conversation.human_takeover) return [];
+    if (generated) {
+      reply = generated.text;
+      addTimeline(conversation.awb,'model.question',{model:generated.model,task:generated.task});
+      conversation.last_model = generated.model;
+    } else conversation.last_model = null;
+  }
+  if (reply && decision.notice) reply = decision.notice + ' ' + reply;
   if (reply) addMessage(conversation, 'agent', reply);
   save();
   return reply ? [{ text: reply }] : [];
@@ -401,7 +414,7 @@ async function serve(req, res) {
       const middle = Math.floor(durations.length / 2);
       const minutes = durations.length ? (durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 60000 : 0;
     return json(res, 200, {
-      model: process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : null,
+      model: local.model || (process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : null),
       contacted: conversations.length,
       resolved: resolved.length,
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
@@ -452,6 +465,7 @@ async function serve(req, res) {
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
+      local_model: local.model, last_model:conversation.last_model,
       outcome: conversation.outcome, summary: conversation.outcome ? conversation.pendingSummary : null,
       pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,
       allowed:policyFor(conversation.ndr.brand).actions, reason: conversation.ndr.reason_code, demo: process.env.LOCAL_PILOT === 'true' || conversation.key_source === 'demo', messages: conversation.messages } });

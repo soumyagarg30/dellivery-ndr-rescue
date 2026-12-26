@@ -155,7 +155,7 @@ async function refresh() {
     $('#connection-label').textContent = 'Local simulator';
     $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
   }
-  $('#source-label').textContent += metrics.model ? ' · Intent model configured: ' + metrics.model : ' · Local rules only';
+  $('#source-label').textContent += metrics.model ? ' · Model configured: ' + metrics.model : ' · Local rules only';
   $('#metric-contacted').textContent = metrics.contacted;
   $('#metric-resolved').textContent = metrics.resolved;
   $('#metric-rate').textContent = `${metrics.rescued_pct}%`;

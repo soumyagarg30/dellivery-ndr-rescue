@@ -38,7 +38,7 @@ const tms=http.createServer(async(req,res)=>{
 tms.listen(0,'127.0.0.1',()=>{
   const port=process.env.PILOT_PORT||3194;
   const child=spawn(process.execPath,['src/server.js'],{stdio:['ignore','ignore','inherit'],env:{
-    HOST:'127.0.0.1',PORT:String(port),DATA_DIR:dir,TMS_API_KEY:token,LOCAL_PILOT:'true',
+    OLLAMA_MODEL:process.env.OLLAMA_MODEL || '',HOST:'127.0.0.1',PORT:String(port),DATA_DIR:dir,TMS_API_KEY:token,LOCAL_PILOT:'true',
     TMS_BASE_URL:'http://127.0.0.1:'+tms.address().port
   }});
   console.log('Local simulator ·',rows.length,'events · http://127.0.0.1:'+port);

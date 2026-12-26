@@ -83,3 +83,17 @@ Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, 
 Select **Try chatbot ↗** in the demo inbox for a fresh synthetic shipment. Use a suggested reply or type a request, then choose **Change** or **Yes**. For multilingual examples use **Start chat** on a Hindi, Hinglish or Tamil shipment and open **Customer chat ↗**. The chat follows the shipment preference and detects script changes. Select **Talk to a person** to flag the conversation for the desk. Open it in the inbox to reply. Both active views check for new messages every three seconds. STOP closes the chat silently. Demo sessions persist and count towards demo metrics.
 
 CI uses Chrome and a test-only Playwright package for a narrow-screen walkthrough of corrections, confirmation, human handoff and STOP.
+
+## Run model-assisted chat on a Mac with Ollama
+
+With Ollama serving an installed qwen2.5:7b on loopback, run the following from the repository. Use an unused port and a separate directory for each concurrent instance.
+
+```sh
+unzip -p /path/to/pilot.zip ndr_events.jsonl | OLLAMA_MODEL=qwen2.5:7b PILOT_PORT=3196 PILOT_DIR=data/qwen-pilot node scripts/local-pilot.cjs -
+```
+
+Open http://127.0.0.1:3196/chat.html to type a new message. The model writes follow-up questions from a bounded task and language. The model label appears only on a successful generation. The local rules interpret delivery details, confirm changes and handle safety. The model receives no transcript or shipment identifiers. Unavailable models and rejected outputs fall back to local copy. The pilot runs a simulated shipping service. Run `node scripts/check-chat.cjs` against this local instance to check a correction and simulated write. This creates a test chat. GitHub Pages remains an independent browser-only practice page.
+
+## Official sandbox
+
+Run `node scripts/tenant.cjs` once to request a dedicated key. If successful, it writes a private ignored file under data. For a server with this key use `DATA_DIR=data/official PORT=3198 OLLAMA_MODEL=qwen2.5:7b node --env-file=data/sandbox.env src/server.js`. Keep the tenant separate from practice sessions. No official key was issued during the latest check. The sandbox returned HTTP 500.

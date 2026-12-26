@@ -23,7 +23,7 @@ const prompts = {
 function showChoices(closed) {
   const labels = prompts[conversation.language] || prompts.en;
   document.documentElement.lang = conversation.language === 'hinglish' ? 'hi-Latn' : conversation.language;
-  document.querySelector('#mode').textContent = conversation.human ? labels[10] : 'Assistant';
+  document.querySelector('#mode').textContent = conversation.human ? labels[10] : conversation.last_model ? conversation.last_model : 'Assistant';
   form.querySelector('button').textContent = labels[8];
   input.placeholder = labels[7];
   statusLine.textContent = closed ? labels[9] : '';
@@ -140,18 +140,28 @@ form.addEventListener('submit', async (event) => {
   sending = true;
   revision++;
   form.querySelector('button').disabled = true;
-  statusLine.textContent = 'Sending…';
+  const pending = document.createElement('div');
+  pending.className = 'bubble customer';
+  pending.textContent = text;
+  body.append(pending);
+  body.scrollTop = body.scrollHeight;
+  input.value = '';
+  input.disabled = true;
+  statusLine.textContent = conversation.local_model ? 'Thinking…' : 'Sending…';
   try {
     const response = await fetch('/api/chat/' + encodeURIComponent(conversationId) + '/messages', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
     });
     if (!response.ok) throw new Error('Unable to send. Check the chat before retrying.');
-    if (input.value.trim() === text) input.value = '';
+    input.disabled = false;
     statusLine.textContent = '';
     await load();
   } catch (error) {
+    input.disabled = false;
+    input.value = text;
     statusLine.textContent = error.message;
   } finally {
+    pending.remove();
     sending = false;
     form.querySelector('button').disabled = input.disabled;
     if (!input.disabled) input.focus();
