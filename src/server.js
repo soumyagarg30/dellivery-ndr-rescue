@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { TmsClient, TmsError } = require('./tms');
 const { effectiveDayOffset, localDate, formatSlot, actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
-const { state, save, addTimeline } = require('./store');
+const { state, save, addTimeline, batch } = require('./store');
 
 const PORT = Number(process.env.PORT || 3000);
 const EVAL_ENABLED = process.env.EVAL_ENABLED === 'true';
@@ -81,7 +81,7 @@ function scheduleReminder(conversation) {
   if (!Number.isFinite(delay) || delay < 0) return;
   const timer = setTimeout(() => {
     reminderTimers.delete(conversation.id);
-    if (conversation.status !== 'active' || conversation.human_takeover || conversation.reminder_sent || state.optOuts[conversation.awb]) return;
+    if (conversation.status !== 'active' || conversation.human_takeover || conversation.reminder_sent || suppressed(conversation.ndr)) return;
     const copy = copyFor(conversation.language);
     addMessage(conversation, 'agent', copy.reminder);
     conversation.reminder_sent = true;
@@ -100,10 +100,51 @@ function clearReminder(conversation) {
   reminderTimers.delete(conversation.id);
 }
 
+function customerKey(ndr) {
+  const digits = String(ndr.customer?.phone || '').replace(/\D/g,'');
+  if (digits.length < 10) return null;
+  return 'phone:' + crypto.createHash('sha256').update(digits.slice(-10)).digest('hex');
+}
+function suppressed(ndr) {
+  return Boolean(state.optOuts[ndr.awb] || state.optOuts[customerKey(ndr)]);
+}
+
+const automated = Boolean(process.env.TMS_API_KEY) && process.env.AUTO_INGEST !== 'false';
+const feed = {running:false, last_success:null, failed:false};
+const byAwb = new Map(Object.values(state.conversations).map(c => [c.awb,c]));
+function ingest(rows) {
+  const fresh = rows.filter(row => row?.awb && row.reason_code && !suppressed(row) && !byAwb.has(row.awb));
+  if (!fresh.length) return;
+  batch(() => {
+    for (const row of fresh) {
+      if (byAwb.has(row.awb)) continue;
+      addTimeline(row.awb,'ndr.received',{reason_code:row.reason_code,attempted_at:row.attempted_at});
+      createConversation(row,{tmsKey:process.env.TMS_API_KEY});
+    }
+  });
+}
+async function poll() {
+  feed.running = true;
+  try {
+    await clientFor(null).listNdr({onPage:ingest});
+    feed.last_success = new Date().toISOString();
+    feed.failed = false;
+  } catch {
+    feed.failed = true;
+    log('feed.failed');
+  } finally {
+    feed.running = false;
+    setTimeout(poll,Math.max(30000,Number(process.env.POLL_INTERVAL_MS) || 120000)).unref();
+  }
+}
+
 function createConversation(ndr, { tmsKey, evalMode = false } = {}) {
-  if (state.optOuts[ndr.awb]) throw new Error('This customer has opted out');
-  const existing = Object.values(state.conversations).find((item) => item.awb === ndr.awb);
-  if (existing) return existing;
+  if (suppressed(ndr)) throw new Error('This customer has opted out');
+  const existing = byAwb.get(ndr.awb);
+  if (existing) {
+    if (existing.eval_mode !== evalMode || (existing.key_source === 'session' && existing.tms_api_key !== tmsKey)) throw Error('Different session');
+    return existing;
+  }
   const language = detectLanguage('', ndr.customer?.preferred_language || ndr.language || 'en');
   const copy = copyFor(language);
   const reason = copy.greeting[ndr.reason_code] ? ndr.reason_code : 'CUSTOMER_NOT_REACHABLE';
@@ -126,6 +167,7 @@ function createConversation(ndr, { tmsKey, evalMode = false } = {}) {
     messages: []
   };
   state.conversations[conversation.id] = conversation;
+  byAwb.set(ndr.awb,conversation);
   addTimeline(conversation.awb, 'conversation.started', { conversation_id: conversation.id, reason_code: ndr.reason_code });
   addMessage(conversation, 'agent', copy.greeting[reason]);
   scheduleReminder(conversation);
@@ -190,18 +232,29 @@ async function writeAction(conversation, action, payload) {
   return { rejected: false };
 }
 
-async function respondToMessage(conversation, text) {
-  if (state.optOuts[conversation.awb]) return [];
+const turns = new Map();
+function respondToMessage(conversation,text) {
+  const previous = turns.get(conversation.id) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => handleTurn(conversation,text));
+  turns.set(conversation.id,next);
+  return next.finally(() => {
+    if (turns.get(conversation.id) === next) turns.delete(conversation.id);
+  });
+}
+
+async function handleTurn(conversation, text) {
+  if (suppressed(conversation.ndr)) return [];
   const decision = classify(text, conversation);
   if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
   const language = detectLanguage(text, conversation.language);
   conversation.language = language;
   const copy = copyFor(language);
-  if (state.optOuts[conversation.awb]) return [];
+  if (suppressed(conversation.ndr)) return [];
   if (decision.type !== 'confirm') {
     conversation.pendingAction = conversation.pendingPayload = conversation.pendingSummary = null;
   }
   clearReminder(conversation);
+  if (conversation.reminder_sent && !conversation.human_takeover) conversation.status = 'active';
   addMessage(conversation, 'customer', text);
   log('message.received', { awb: conversation.awb, characters: text.length });
   if (conversation.human_takeover && decision.type !== 'stop') {
@@ -221,7 +274,17 @@ async function respondToMessage(conversation, text) {
         reply = copy.redirect;
         break;
       case 'stop': {
-        state.optOuts[conversation.awb] = { at: new Date().toISOString(), conversation_id: conversation.id };
+        const record = {at:new Date().toISOString(), conversation_id:conversation.id};
+        state.optOuts[conversation.awb] = record;
+        const contact = customerKey(conversation.ndr);
+        if (contact) state.optOuts[contact] = record;
+        for (const other of byAwb.values()) {
+          if (other !== conversation && suppressed(other.ndr) && !other.closed_by_agent) {
+            clearReminder(other);
+            other.closed_by_agent = true;
+            addTimeline(other.awb,'contact.suppressed');
+          }
+        }
         save();
         await writeAction(conversation, 'opt_out', {});
         conversation.opt_out_acknowledged = true;
@@ -275,7 +338,7 @@ async function respondToMessage(conversation, text) {
     log('tms.operation.failed', { awb: conversation.awb, status: error instanceof TmsError ? error.status : 0 });
     reply = copy.error;
   }
-  if (state.optOuts[conversation.awb]) return [];
+  if (suppressed(conversation.ndr)) return [];
   if (reply) addMessage(conversation, 'agent', reply);
   save();
   return reply ? [{ text: reply }] : [];
@@ -320,6 +383,10 @@ async function serve(req, res) {
   if (req.method === 'GET' && pathname === '/api/ndr') {
     const status = url.searchParams.get('status') || 'open';
     const tms = clientFor(req);
+    if (automated && tms?.apiKey === process.env.TMS_API_KEY && status === 'open') {
+      const events = [...byAwb.values()].filter(c => c.key_source === 'server').map(c=>c.ndr);
+      return json(res,200,{events,source:'tms',feed});
+    }
     if (tms) {
       const keyHash = crypto.createHash('sha256').update(tms.apiKey).digest('hex');
       if (Date.now() - ndrCache.at > 120000 || ndrCache.status !== status || ndrCache.keyHash !== keyHash) {
@@ -344,7 +411,7 @@ async function serve(req, res) {
   if (customerChat && req.method === 'GET') {
     const conversation = findConversation(customerChat[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
-    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || state.optOuts[conversation.awb]),
+    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || suppressed(conversation.ndr)),
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
@@ -392,7 +459,7 @@ async function serve(req, res) {
     let ndr = DEMO_NDRS.find((row) => row.awb === ndrStart[1]);
     if (tms) ndr = await tms.getNdr(ndrStart[1]);
     if (!ndr) return json(res, 404, { error: 'NDR not found' });
-    if (state.optOuts[ndr.awb]) return json(res, 409, { error: 'Customer has opted out' });
+    if (suppressed(ndr)) return json(res, 409, { error: 'Customer has opted out' });
     const conversation = createConversation(ndr, { tmsKey: tms?.apiKey });
     return json(res, 200, { conversation_id: conversation.id });
   }
@@ -408,7 +475,7 @@ async function serve(req, res) {
   if (req.method === 'POST' && takeoverPath) {
     const conversation = findConversation(takeoverPath[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
-    if (state.optOuts[conversation.awb]) return json(res, 409, { error: 'Opted out' });
+    if (suppressed(conversation.ndr)) return json(res, 409, { error: 'Opted out' });
     conversation.human_takeover = true;
     conversation.status = 'human_takeover';
     clearReminder(conversation);
@@ -423,7 +490,7 @@ async function serve(req, res) {
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
     const body = await readBody(req);
     if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
-    if (state.optOuts[conversation.awb]) return json(res, 409, { error: 'Opted out' });
+    if (suppressed(conversation.ndr)) return json(res, 409, { error: 'Opted out' });
     return json(res, 200, { message: addMessage(conversation, 'human', body.text.trim()) });
   }
   if (req.method === 'POST' && pathname === '/api/webhooks/tms') {
@@ -433,6 +500,10 @@ async function serve(req, res) {
     }
     const body = getNdr(await readBody(req));
     if (!body.awb || !body.reason_code) return json(res, 400, { error: 'Invalid NDR event' });
+    if (automated) {
+      ingest([body]);
+      return json(res,202,{accepted:true});
+    }
     state.timelines[body.awb] = state.timelines[body.awb] || [];
     addTimeline(body.awb, 'ndr.received', { reason_code: body.reason_code });
     ndrCache.at = 0;
@@ -472,4 +543,5 @@ if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
 for (const item of Object.values(state.conversations)) {
   if (item.status === 'active' && !item.reminder_sent && !item.human_takeover) scheduleReminder(item);
 }
+if (automated) poll();
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => log('server.started', { port: PORT }));

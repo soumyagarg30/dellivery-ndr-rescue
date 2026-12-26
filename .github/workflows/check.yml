@@ -12,6 +12,7 @@ jobs:
           node-version: 24
       - run: npm test
       - run: node scripts/smoke.js
+      - run: node scripts/pilot.cjs
       - run: docker build -t ndr .
       - run: docker run --rm -v ndr-data:/app/data ndr node -e "require('fs').writeFileSync('/app/data/check','ok')"
       - run: npm install --no-save --ignore-scripts playwright-core@1.56.1

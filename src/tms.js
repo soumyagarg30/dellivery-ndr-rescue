@@ -93,7 +93,7 @@ class TmsClient {
     return event;
   }
 
-  async listNdr({ status = 'open', maxPages = 100 } = {}) {
+  async listNdr({ status = 'open', maxPages = 100, onPage } = {}) {
     const events = [];
     let page = 1;
     while (page <= maxPages) {
@@ -101,8 +101,10 @@ class TmsClient {
       const root = result.data || result;
       const rows = root.items || root.ndrs || (Array.isArray(root) ? root : []);
       if (Array.isArray(rows)) events.push(...rows);
+      if (rows.length && onPage) await onPage(rows);
       const next = result.next_page ?? root.next_page;
       if (next === null || next === undefined || next === false || rows.length === 0) break;
+      if (typeof next === 'number' && next <= page) throw new TmsError(502, '/v1/ndr');
       page = typeof next === 'number' ? next : page + 1;
     }
     return events;

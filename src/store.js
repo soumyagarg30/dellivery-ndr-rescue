@@ -12,7 +12,14 @@ function load() {
   Object.assign(state, saved);
 }
 
+let batching = false;
+function batch(fn) {
+  batching = true;
+  try { fn(); } finally { batching = false; save(); }
+}
+
 function save() {
+  if (batching) return;
   fs.mkdirSync(dataDir, { recursive: true });
   const tempPath = `${statePath}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(state, (key, value) => key === 'tms_api_key' ? undefined : value), { mode: 0o600 });
@@ -27,4 +34,4 @@ function addTimeline(awb, type, details = {}) {
 
 load();
 
-module.exports = { state, save, addTimeline };
+module.exports = { state, save, addTimeline, batch };
