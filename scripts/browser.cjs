@@ -30,6 +30,17 @@ async function run() {
     await page.locator('#chat-input').fill('STOP');
     await click('Send');
     await page.getByText('Conversation closed',{exact:true}).waitFor();
+    await page.setViewportSize({width:1360,height:860});
+    await page.goto('http://127.0.0.1:3291/');
+    await page.getByRole('button',{name:/Plum/}).click();
+    await page.getByText('Address needs checking',{exact:true}).last().waitFor();
+    await click('Start chat →');
+    await page.getByRole('link',{name:'Customer chat ↗'}).waitFor();
+    await click('Take over');
+    await page.getByRole('button',{name:'Send reply'}).waitFor();
+    await page.locator('#chat-input').fill('Can I help with the address?');
+    await click('Send reply');
+    await page.locator('.bubble.human').waitFor();
     assert.deepEqual(errors,[]);
   } finally {
     app.kill();

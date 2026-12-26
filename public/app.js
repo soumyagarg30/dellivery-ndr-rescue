@@ -21,7 +21,7 @@ async function api(url, options = {}) {
 function escapeText(value = '') {
   const node = document.createElement('span');
   node.textContent = String(value);
-  return node.innerHTML;
+  return node.innerHTML.replaceAll('"', '&quot;');
 }
 
 function reasonLabel(reason = '') {
@@ -32,48 +32,90 @@ function timeLabel(date) {
   return new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(date));
 }
 
-function renderQueue() {
-  const query = $('#search').value.toLowerCase();
-  const reason = $('#reason-filter').value;
-  const status = $('#status-filter').dataset.status;
-  const activeByAwb = new Map(conversations.map((conversation) => [conversation.awb, conversation]));
-  const rows = events.filter((event) => {
-    const conversation = activeByAwb.get(event.awb);
-    const eventStatus = conversation?.outcome ? 'resolved' : conversation ? 'active' : 'open';
-    return (!reason || event.reason_code === reason)
-      && (!query || `${event.awb} ${event.brand}`.toLowerCase().includes(query))
-      && (status === 'all' || status === eventStatus || (status === 'open' && eventStatus === 'active'));
-  });
-  $('#queue-count').textContent = rows.length;
-  $('#nav-count').textContent = rows.filter((row) => !activeByAwb.has(row.awb)).length;
-  $('#ndr-list').innerHTML = rows.length ? rows.map((event) => {
-    const conversation = activeByAwb.get(event.awb);
-    const eventStatus = conversation?.outcome ? 'Resolved' : conversation?.status === 'needs_ops' ? 'Needs help' : conversation ? 'Active' : 'Needs contact';
-    const statusClass = conversation?.outcome ? 'done' : conversation ? 'active' : '';
-    return `<article class="ndr-row ${selectedNdr?.awb === event.awb ? 'selected' : ''}" data-awb="${escapeText(event.awb)}">
-      <div class="ndr-main"><div class="ndr-top"><strong>${escapeText(event.awb)}</strong><span class="brand-label">${escapeText(event.brand || 'Brand')}</span></div>
-      <div class="reason">${escapeText(reasonLabel(event.reason_code))}</div>
-      ${conversation ? `<button class="start-btn" data-conversation="${escapeText(conversation.id)}">Open conversation →</button>` : `<button class="start-btn" data-start="${escapeText(event.awb)}">Start chat →</button>`}</div>
-      <span class="ndr-status ${statusClass}">${eventStatus}</span></article>`;
-  }).join('') : '<div class="empty"><p>No NDRs match these filters.</p></div>';
+const reasons = {
+  CUSTOMER_NOT_REACHABLE: ['Couldn’t reach customer','Ask when the driver should come back. The customer can choose a day and time before confirming.'],
+  ADDRESS_ISSUE: ['Address needs checking','Ask for the house number, street, a nearby landmark and the six-digit PIN code.'],
+  COD_NOT_READY: ['Payment pending','Offer online payment or arrange another visit for cash on delivery.'],
+  CUSTOMER_REFUSED: ['Delivery declined','Check whether the customer wants another attempt or would like to return the order.'],
+  FUTURE_DELIVERY_REQUESTED: ['New date requested','Find a time that works over the next three days. Sundays are excluded.']
+};
+const languages = {hi:'Hindi',en:'English',hinglish:'Hinglish',ta:'Tamil'};
+const panel = $('#conversation-panel');
+function preview(row) {
+  activeConversation = null;
+  if (!row) { panel.innerHTML = '<p class="empty">Select a shipment to view its details.</p>'; return; }
+  const [title,description] = reasons[row.reason_code] || [reasonLabel(row.reason_code),'Check the delivery details with the customer.'];
+  const language = row.customer?.preferred_language || row.language || 'en';
+  panel.innerHTML = `<div class="preview">
+    <img src="/van.svg" alt="">
+    <small>${escapeText(row.brand)} · ${escapeText(row.awb)}</small>
+    <h2>${escapeText(title)}</h2><p>${escapeText(description)}</p>
+    <dl><dt>Destination</dt><dd>${escapeText(row.address?.city || row.city || '—')}</dd>
+    <dt>Chat language</dt><dd>${escapeText(languages[language] || language)}</dd>
+    <dt>Payment</dt><dd>${escapeText(row.payment_mode === 'COD' ? 'Cash on delivery' : row.payment_mode || '—')}</dd></dl>
+    <button class="primary" id="begin">Start chat →</button></div>`;
+  $('#begin').onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Starting…';
+    try {
+      const result = await api('/api/ndr/' + encodeURIComponent(row.awb) + '/start',{method:'POST'});
+      if (selectedNdr?.awb === row.awb) await openConversation(result.conversation_id);
+      await refresh();
+    } catch (error) { button.disabled = false; button.textContent = 'Retry'; alert(error.message); }
+  };
 }
 
+function renderQueue() {
+  const query = $('#search').value.trim().toLowerCase();
+  const reason = $('#reason-filter').value;
+  const status = $('#status-filter').value;
+  const byAwb = new Map(conversations.map(c => [c.awb,c]));
+  const rows = events.filter(row => {
+    const chat = byAwb.get(row.awb);
+    return (!reason || row.reason_code === reason) && (row.awb + ' ' + row.brand).toLowerCase().includes(query)
+      && (status === 'all' || (status === 'help' ? chat?.status === 'needs_ops' : !chat?.outcome));
+  });
+  $('#queue-count').textContent = rows.length + ' shown';
+  $('#nav-count').textContent = events.filter(row => !byAwb.get(row.awb)?.outcome).length;
+  if (!activeConversation && !rows.some(row => row.awb === selectedNdr?.awb)) {
+    selectedNdr = rows[0];
+    if (selectedNdr && byAwb.has(selectedNdr.awb)) renderConversation(byAwb.get(selectedNdr.awb));
+    else preview(selectedNdr);
+  }
+  $('#ndr-list').innerHTML = rows.map(row => {
+    const chat = byAwb.get(row.awb);
+    const help = chat?.status === 'needs_ops';
+    const label = chat?.outcome ? 'Closed' : help ? 'Needs help' : chat ? 'In progress' : 'New';
+    const selected = selectedNdr?.awb === row.awb;
+    return `<button class="ndr-row ${selected?'selected':''}" aria-pressed="${selected}" data-awb="${escapeText(row.awb)}">
+      <span class="row-line"><strong>${escapeText(row.brand || 'Shipment')}</strong><span class="ndr-status ${help?'help':''}">${label}</span></span>
+      <span class="reason">${escapeText(reasons[row.reason_code]?.[0] || reasonLabel(row.reason_code))}</span>
+      <small>${escapeText(row.awb)} · ${escapeText(row.address?.city || row.city || '—')}</small></button>`;
+  }).join('') || '<p class="empty">No shipments match these filters.</p>';
+}
 function renderConversation(conversation, timeline = []) {
   activeConversation = conversation;
+  panel.dataset.timelineId = timeline.length ? conversation.id : '';
   const customerName = conversation.ndr?.customer?.name || `Customer · ${conversation.awb}`;
   const takeover = conversation.human_takeover;
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
-  $('#conversation-panel').innerHTML = `<div class="chat-head"><div class="chat-person"><div class="customer-avatar">✳</div><div><strong>${escapeText(customerName)}</strong><small>${escapeText(conversation.awb)} · ${escapeText(conversation.language || 'en')}</small></div></div>
-    <div class="chat-actions"><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Human has taken over' : 'Take over'}</button><button class="small-button primary" id="close-chat">Close</button></div></div>
+  $('#conversation-panel').innerHTML = `<div class="chat-head"><div class="chat-person"><div><strong>${escapeText(customerName)}</strong><small>${escapeText(conversation.awb)} · ${escapeText(conversation.language || 'en')}</small></div></div>
+    <div class="chat-actions"><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Desk connected' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
-    <div class="chat-body" id="chat-body"><div class="chat-date">TODAY · ${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
-    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="${takeover ? 'Reply to customer…' : 'Simulate a customer reply…'}" autocomplete="off"><button class="send-button">${takeover ? 'Send reply' : 'Send'}</button></form>
+    <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
+    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="${takeover ? 'Reply to customer…' : 'Test a customer message…'}" autocomplete="off"><button class="send-button">${takeover ? 'Send reply' : 'Send'}</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
   $('#chat-form').hidden = closed;
   if (closed) $('#chat-form').style.display = 'none';
   $('#takeover-button').disabled = closed;
   $('#chat-body').scrollTop = $('#chat-body').scrollHeight;
-  $('#close-chat').onclick = () => { activeConversation = null; $('#conversation-panel').innerHTML = '<div class="conversation-empty"><div class="empty-icon">✳</div><h3>Your rescue desk</h3><p>Select an NDR to start a multilingual conversation, or choose an active conversation from the inbox.</p></div>'; };
+  $('#close-chat').onclick = () => {
+    activeConversation = selectedNdr = null;
+    panel.innerHTML = '<p class="empty">Choose another shipment from the inbox.</p>';
+    document.querySelectorAll('.ndr-row.selected').forEach(row => { row.classList.remove('selected'); row.setAttribute('aria-pressed','false'); });
+    $('#search').focus();
+  };
   $('#takeover-button').onclick = async () => {
     try {
       if (!activeConversation.human_takeover) await api(`/api/conversations/${activeConversation.id}/takeover`, { method: 'POST' });
@@ -99,7 +141,7 @@ function renderConversation(conversation, timeline = []) {
 
 async function openConversation(id) {
   const data = await api(`/api/conversations/detail?id=${encodeURIComponent(id)}`);
-  renderConversation(data.conversation, data.timeline);
+  if (data.conversation.awb === selectedNdr?.awb) renderConversation(data.conversation, data.timeline);
 }
 
 async function refresh() {
@@ -122,34 +164,20 @@ async function refresh() {
 }
 
 $('#ndr-list').addEventListener('click', async (event) => {
-  const start = event.target.closest('[data-start]');
-  const open = event.target.closest('[data-conversation]');
-  if (start) {
-    try {
-      const response = await api(`/api/ndr/${encodeURIComponent(start.dataset.start)}/start`, { method: 'POST' });
-      await refresh();
-      await openConversation(response.conversation_id);
-    } catch (error) { alert(error.message); }
-    return;
-  }
-  if (open) {
-    await openConversation(open.dataset.conversation);
-    return;
-  }
   const row = event.target.closest('[data-awb]');
-  if (row) {
-    selectedNdr = events.find((item) => item.awb === row.dataset.awb);
-    renderQueue();
-  }
+  if (!row) return;
+  selectedNdr = events.find(item => item.awb === row.dataset.awb);
+  const chat = conversations.find(c => c.awb === selectedNdr.awb);
+  if (chat) {
+    renderConversation(chat);
+    await openConversation(chat.id).catch(error => alert(error.message));
+  } else preview(selectedNdr);
+  renderQueue();
+  if (matchMedia('(max-width:800px)').matches) panel.scrollIntoView({block:'start'});
 });
 $('#search').addEventListener('input', renderQueue);
 $('#reason-filter').addEventListener('change', renderQueue);
-$('#status-filter').addEventListener('click', (event) => {
-  const button = event.currentTarget;
-  button.dataset.status = button.dataset.status === 'open' ? 'all' : 'open';
-  button.innerHTML = `${button.dataset.status === 'open' ? 'Open NDRs' : 'All NDRs'} <span>⌄</span>`;
-  renderQueue();
-});
+$('#status-filter').addEventListener('change', renderQueue);
 $('#refresh-button').onclick = () => refresh().catch((error) => alert(error.message));
 $('#settings-button').onclick = () => {
   $('#tms-key').value = tmsKey;
@@ -182,7 +210,8 @@ async function syncChat() {
   const id = activeConversation?.id;
   if (!id || document.hidden) return;
   const data = await api('/api/conversations/detail?id=' + encodeURIComponent(id));
-  if (activeConversation?.id !== id || JSON.stringify(activeConversation) === JSON.stringify(data.conversation)) return;
+  if (activeConversation?.id !== id) return;
+  if (JSON.stringify(activeConversation) === JSON.stringify(data.conversation) && panel.dataset.timelineId === id) return;
   const draft = $('#chat-input').value;
   const editing = document.activeElement === $('#chat-input');
   renderConversation(data.conversation, data.timeline);
