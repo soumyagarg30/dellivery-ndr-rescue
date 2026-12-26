@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b35">
+  <title>Delivery support · Relay</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    body{display:grid;place-items:center;background:#f2f5fa;padding:18px}.customer-chat{width:min(420px,100%);height:min(760px,calc(100vh - 36px));background:white;border:1px solid #e5eaf2;border-radius:16px;box-shadow:0 14px 45px #24365b18;display:flex;flex-direction:column;overflow:hidden}.customer-header{background:#14213f;color:white;padding:19px 18px}.customer-brand{display:flex;align-items:center;gap:10px}.customer-brand .brand-mark{width:30px;height:30px;font-size:19px}.customer-brand strong{font:700 13px Manrope}.customer-brand small{display:block;color:#abb8d3;font-size:9px;margin-top:3px}.shipment{margin:17px 0 0;border-top:1px solid #ffffff1c;padding-top:12px;color:#bac5dc;font-size:10px}.customer-body{flex:1;overflow:auto;padding:18px 14px;background:#f7f8fc}.customer-composer{padding:12px;border-top:1px solid #edf0f5}    .customer-composer input{height:42px;font-size:12px}.customer-composer button{font-size:11px}.powered{text-align:center;color:#a0aabd;font-size:9px;padding:0 0 12px}.customer-status{text-align:center;font-size:10px;color:#718096;padding:10px}.customer-status.closed{background:#f4f6f9}.chat-error{font-size:12px;color:#758197;text-align:center;padding:30px}
+  </style>
+</head>
+<body>
+  <main class="customer-chat">
+    <header class="customer-header"><div class="customer-brand"><div class="brand-mark">r<span>↗</span></div><div><strong>Delivery support</strong><small>Here to help with your order</small></div></div><div class="shipment" id="shipment-id">Secure delivery conversation</div></header>
+    <div class="customer-body" id="chat-body"><div class="chat-error">Connecting to delivery support…</div></div>
+    <div class="customer-status" id="customer-status"></div>
+    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Write a message…" autocomplete="off"><button class="send-button">Send</button></form>
+    <div class="powered">Please do not share payment passwords or OTPs in chat.</div>
+  </main>
+  <script src="/chat.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    numInstances: 1
+    disk:
+      name: ndr-state
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: OPS_PASSWORD
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        generateValue: true
+      - key: EVAL_ENABLED
+        value: "false"

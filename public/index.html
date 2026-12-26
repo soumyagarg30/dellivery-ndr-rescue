@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b35">
+  <title>Relay · Dellivery NDR rescue</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">r<span>↗</span></div>
+      <div><strong>relay</strong><small>DELLIVERY OPS</small></div>
+    </div>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav>
+      <a class="nav-item active" href="#"><span>◫</span> NDR inbox <b id="nav-count">0</b></a>
+      <a class="nav-item" href="#metrics"><span>◷</span> Performance</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="connection"><i></i><span id="connection-label">Connecting to TMS</span></div>
+      <button class="sidebar-button" id="settings-button"><span>⚙</span> TMS connection</button>
+      <div class="user"><div class="avatar">O</div><div><b>Operations desk</b><small>Forward delivery</small></div><span class="dots">···</span></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow">LAST-MILE OPERATIONS <span>/</span> RESCUE DESK</div><h1>NDR inbox</h1></div>
+      <div class="top-actions"><span class="live"><i></i> Live queue</span><button class="icon-button" id="refresh-button" title="Refresh">↻</button></div>
+    </header>
+    <section class="metrics" id="metrics">
+      <article class="metric"><div class="metric-icon blue">↗</div><div><small>CONTACTED</small><strong id="metric-contacted">0</strong><span>conversations started</span></div></article>
+      <article class="metric"><div class="metric-icon green">✓</div><div><small>RESOLVED</small><strong id="metric-resolved">0</strong><span>shipments rescued</span></div></article>
+      <article class="metric"><div class="metric-icon violet">⌁</div><div><small>RESCUED RATE</small><strong id="metric-rate">0%</strong><span>of contacted shipments</span></div></article>
+      <article class="metric"><div class="metric-icon amber">◷</div><div><small>MEDIAN RESOLUTION</small><strong id="metric-time">—</strong><span>minutes to resolve</span></div></article>
+      <article class="metric"><div class="metric-icon blue">₹</div><div><small>COST / RESCUED</small><strong id="metric-cost">₹0</strong><span>LLM spend · excludes hosting</span></div></article>
+    </section>
+    <section class="inbox-panel">
+      <div class="inbox-heading">
+        <div><h2>Delivery exceptions</h2><p>Reach customers quickly. One clear fix can save a shipment.</p></div>
+        <div class="filter-group">
+          <label class="search">⌕ <input id="search" placeholder="Search AWB or brand" autocomplete="off"></label>
+          <select id="reason-filter" aria-label="Filter by reason">
+            <option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>COD_NOT_READY</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option>
+          </select>
+          <button class="select-filter" id="status-filter" data-status="open">Open NDRs <span>⌄</span></button>
+        </div>
+      </div>
+      <div class="content-grid">
+        <div class="queue">
+          <div class="queue-head"><span>SHIPMENT <small id="queue-count">0</small></span><span>STATUS</span></div>
+          <div id="ndr-list" class="ndr-list"><div class="empty"><span class="loader"></span><p>Loading NDR queue…</p></div></div>
+        </div>
+        <section class="conversation-panel" id="conversation-panel">
+          <div class="conversation-empty"><div class="empty-icon">✳</div><h3>Your rescue desk</h3><p>Select an NDR to start a multilingual conversation, or choose an active conversation from the inbox.</p></div>
+        </section>
+      </div>
+    </section>
+    <footer>Relay is a delivery-rescue assistant · Customer messages are handled in their language · <span id="source-label">Sandbox connection</span></footer>
+  </main>
+  <dialog id="settings-dialog">
+    <form method="dialog" id="settings-form">
+      <button class="dialog-close" aria-label="Close">×</button>
+      <div class="eyebrow">CONNECTION SETTINGS</div><h2>Connect your TMS</h2>
+      <p>Use your sandbox key to load live NDRs. The key stays in this browser and is never written to server logs.</p>
+      <label>TMS API key<input id="tms-key" type="password" autocomplete="off" placeholder="Paste sandbox key"></label>
+      <label>Ops access password<input id="ops-key" type="password" autocomplete="off" placeholder="If configured by your admin"></label>
+      <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="save-settings" value="default" class="primary">Save & connect</button></div>
+    </form>
+  </dialog>
+  <script src="/app.js" defer></script>
+</body>
+</html>

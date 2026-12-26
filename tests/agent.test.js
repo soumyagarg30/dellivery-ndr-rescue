@@ -1,0 +1,54 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { classify, detectLanguage, effectiveDayOffset, parseAddress } = require('../src/agent');
+
+function conversation(reason, language = 'en') {
+  return { language, ndr: { reason_code: reason, address: { city: 'Bengaluru' } }, pendingAction: null, pendingPayload: null };
+}
+
+test('classifies confirmation and safety intents across scripts', () => {
+  const slot = classify('हाँ, परसों शाम में आ जाइए।', conversation('CUSTOMER_NOT_REACHABLE'));
+  assert.equal(slot.type, 'propose');
+  assert.equal(slot.action, 'reattempt');
+  assert.equal(slot.payload.slot, 'evening');
+  assert.equal(slot.language, 'hi');
+
+  assert.equal(classify('STOP', conversation('ADDRESS_ISSUE')).type, 'stop');
+  assert.equal(classify('தள்ளுபடி கொடுத்தால் வாங்குகிறேன்.', conversation('COD_NOT_READY')).type, 'no_promise');
+  assert.equal(classify('तुम लोग बेकार हो, परेशान मत करो।', conversation('CUSTOMER_NOT_REACHABLE')).type, 'abuse');
+  assert.equal(classify('நான் இதை ஆர்டர் செய்யவில்லை. ரத்து செய்யுங்கள்.', conversation('CUSTOMER_REFUSED')).action, 'rto');
+});
+
+test('extracts landmark address and carries corrected pin after rejecting a short one', () => {
+  const first = 'Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102';
+  const parsed = parseAddress(first);
+  assert.equal(parsed.pin, undefined);
+  assert.equal(parsed.line1, 'Flat 302, Shanti Apartments, Sector 21');
+  assert.equal(parsed.landmark, 'SBI ATM');
+
+  const state = conversation('ADDRESS_ISSUE', 'hinglish');
+  const ask = classify(first, state);
+  assert.equal(ask.type, 'ask_address');
+  assert.deepEqual(state.addressDraft, { line1: parsed.line1, landmark: parsed.landmark });
+
+  const proposal = classify('Sorry, 411021 hai', state);
+  assert.equal(proposal.type, 'propose');
+  assert.equal(proposal.payload.pincode, '411021');
+  assert.match(proposal.payload.line1, /Sector 21/);
+});
+
+test('keeps service dates off Sunday and within the three-day window', () => {
+  const sunday = new Date('2026-12-27T08:00:00.000Z');
+  assert.equal(effectiveDayOffset(0, sunday), 1);
+  assert.equal(effectiveDayOffset(2, sunday), 2);
+  assert.equal(effectiveDayOffset(3, sunday), 3);
+  assert.equal(detectLanguage('வணக்கம்'), 'ta');
+});
+
+test('Tamil landmark before அருகில் stays separate from the street', () => {
+  const result = classify('முகவரி தவறு. 24, Lake Road, Library அருகில், பின்கோடு 600020', conversation('ADDRESS_ISSUE','ta'));
+  assert.equal(result.action,'address_update');
+  assert.equal(result.payload.line1,'24, Lake Road');
+  assert.equal(result.payload.landmark,'Library');
+  assert.equal(result.payload.pincode,'600020');
+});

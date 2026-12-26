@@ -1,0 +1,288 @@
+const crypto = require('node:crypto');
+
+const COPY = {
+  en: {
+    greeting: {
+      CUSTOMER_NOT_REACHABLE: 'We could not deliver your order. What day (today to 3 days from now) and time works: morning, afternoon, or evening?',
+      ADDRESS_ISSUE: 'We could not complete delivery because of an address issue. Please send your house/street address, a nearby landmark, and your 6-digit pincode.',
+      COD_NOT_READY: 'Cash on delivery could not be completed. Would you prefer to pay online, or choose another delivery slot?',
+      CUSTOMER_REFUSED: 'The delivery was not accepted. Would you like us to arrange another attempt, or return the shipment?',
+      FUTURE_DELIVERY_REQUESTED: 'We can arrange another attempt within the next 3 days. Which day and time works: morning, afternoon, or evening?'
+    },
+    askSlot: 'Please choose a day within the next 3 days and a morning, afternoon, or evening slot.',
+    askAddress: 'Please share the full house/street address, a nearby landmark, and the 6-digit pincode.',
+    confirm: (summary) => `Please confirm: ${summary}. Reply YES to confirm or send a correction.`,
+    saved: (summary) => `Confirmed. ${summary} has been updated for your shipment.`,
+    unavailable: 'That pincode is not serviceable. Please check it or share a different serviceable pincode.',
+    noPromise: 'I cannot promise a discount or refund. I can help arrange a delivery attempt or return the shipment.',
+    refused: 'Understood. We will arrange the return as requested.',
+    abuse: 'I understand you are frustrated. I will leave this with our operations team. Take care.',
+    redirect: 'I can help with this delivery. Would you like another delivery attempt, an address update, or online payment?',
+    optOut: 'You have been opted out and will not receive further messages.',
+    error: 'I could not update the shipment just now. I have flagged this for our operations team.',
+    reminder: 'Just checking in about your delivery. Reply with a suitable delivery slot, address update, or online payment preference. This is our only reminder.',
+    prepaid: 'Online payment has been requested. The payment link will be sent by the carrier system.',
+    takeover: 'Our operations team will take over this conversation.'
+  },
+  hi: {
+    greeting: {
+      CUSTOMER_NOT_REACHABLE: 'आपका ऑर्डर डिलीवर नहीं हो पाया। आज से अगले 3 दिनों में कौन-सा दिन और समय ठीक रहेगा—सुबह, दोपहर या शाम?',
+      ADDRESS_ISSUE: 'पते की समस्या के कारण डिलीवरी नहीं हो पाई। कृपया पूरा घर/सड़क का पता, पास का लैंडमार्क और 6 अंकों का पिनकोड भेजें।',
+      COD_NOT_READY: 'कैश ऑन डिलीवरी नहीं हो पाया। क्या आप ऑनलाइन भुगतान करना चाहेंगे या डिलीवरी का दूसरा समय चुनेंगे?',
+      CUSTOMER_REFUSED: 'डिलीवरी स्वीकार नहीं हुई। क्या आप दोबारा डिलीवरी चाहते हैं या पार्सल वापस भेज दें?',
+      FUTURE_DELIVERY_REQUESTED: 'अगले 3 दिनों में डिलीवरी हो सकती है। कृपया दिन और समय चुनें—सुबह, दोपहर या शाम।'
+    },
+    askSlot: 'कृपया अगले 3 दिनों में कोई दिन और सुबह, दोपहर या शाम का समय चुनें।',
+    askAddress: 'कृपया पूरा घर/सड़क का पता, पास का लैंडमार्क और 6 अंकों का पिनकोड भेजें।',
+    confirm: (summary) => `कृपया पुष्टि करें: ${summary}। पुष्टि के लिए हाँ लिखें या सुधार भेजें।`,
+    saved: (summary) => `पुष्टि हो गई। आपके शिपमेंट में ${summary} अपडेट कर दिया है।`,
+    unavailable: 'इस पिनकोड पर सेवा उपलब्ध नहीं है। कृपया सही या दूसरा पिनकोड भेजें।',
+    noPromise: 'मैं छूट या रिफंड का वादा नहीं कर सकता। मैं दोबारा डिलीवरी या पार्सल वापसी में मदद कर सकता हूँ।',
+    refused: 'समझ गया। आपके अनुरोध पर पार्सल वापस भेजा जाएगा।',
+    abuse: 'आपकी परेशानी समझता हूँ। हमारी ऑप्स टीम अब इस मामले को संभालेगी। धन्यवाद।',
+    redirect: 'मैं डिलीवरी में मदद कर सकता हूँ। क्या आप नया समय, पता अपडेट या ऑनलाइन भुगतान चाहते हैं?',
+    optOut: 'आपका नंबर संदेशों से हटा दिया गया है। अब आपको कोई संदेश नहीं भेजा जाएगा।',
+    error: 'अभी शिपमेंट अपडेट नहीं हो पाया। मैंने इसे हमारी ऑप्स टीम को भेज दिया है।',
+    reminder: 'डिलीवरी के बारे में पूछ रहे हैं। कृपया नया समय, पता अपडेट या ऑनलाइन भुगतान बताएं। यह हमारा एकमात्र रिमाइंडर है।',
+    prepaid: 'ऑनलाइन भुगतान का अनुरोध दर्ज है। भुगतान लिंक कैरियर सिस्टम भेजेगा।',
+    takeover: 'हमारी ऑप्स टीम अब इस बातचीत को संभालेगी।'
+  },
+  hinglish: {
+    greeting: {
+      CUSTOMER_NOT_REACHABLE: 'Aapka order deliver nahi ho paya. Aaj se agle 3 din mein kaunsa din aur time sahi rahega—morning, afternoon ya evening?',
+      ADDRESS_ISSUE: 'Address issue ki wajah se delivery nahi hui. Please full house/street address, paas ka landmark aur 6-digit pincode bhejein.',
+      COD_NOT_READY: 'Cash on delivery nahi ho paya. Kya aap online payment karna chahenge ya naya delivery slot choose karenge?',
+      CUSTOMER_REFUSED: 'Delivery accept nahi hui. Kya ek aur attempt chahiye ya shipment return kar dein?',
+      FUTURE_DELIVERY_REQUESTED: 'Agle 3 din mein delivery ho sakti hai. Kaunsa din aur time sahi rahega—morning, afternoon ya evening?'
+    },
+    askSlot: 'Please agle 3 din mein day aur morning, afternoon ya evening slot choose karein.',
+    askAddress: 'Please full house/street address, paas ka landmark aur 6-digit pincode bhejein.',
+    confirm: (summary) => `Please confirm: ${summary}. Confirm karne ke liye YES reply karein, ya correction bhejein.`,
+    saved: (summary) => `Confirm ho gaya. Shipment mein ${summary} update kar diya hai.`,
+    unavailable: 'Is pincode par service available nahi hai. Please check karke doosra pincode bhejein.',
+    noPromise: 'Main discount ya refund promise nahi kar sakta. Main re-delivery ya return mein help kar sakta hoon.',
+    refused: 'Samajh gaya. Aapke kehne par shipment return kar diya jayega.',
+    abuse: 'Aapki frustration samajhta hoon. Hamari ops team ab isse handle karegi. Dhanyavaad.',
+    redirect: 'Main delivery mein help kar sakta hoon. Naya slot, address update ya online payment mein se kya chahiye?',
+    optOut: 'Aapka number opt out kar diya gaya hai. Ab aapko messages nahi bheje jayenge.',
+    error: 'Abhi shipment update nahi hua. Maine ops team ko flag kar diya hai.',
+    reminder: 'Delivery ke baare mein follow-up hai. Please slot, address update ya online payment preference batayein. Ye hamara ek hi reminder hai.',
+    prepaid: 'Online payment request ho gayi hai. Payment link carrier system bhejega.',
+    takeover: 'Hamari ops team ab is conversation ko handle karegi.'
+  },
+  ta: {
+    greeting: {
+      CUSTOMER_NOT_REACHABLE: 'உங்கள் ஆர்டரை வழங்க முடியவில்லை. இன்று முதல் அடுத்த 3 நாட்களில் எந்த நாள், நேரம் வசதி—காலை, மதியம் அல்லது மாலை?',
+      ADDRESS_ISSUE: 'முகவரி சிக்கலால் டெலிவரி முடியவில்லை. வீட்டு/தெரு முகவரி, அருகிலுள்ள அடையாளம், 6 இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.',
+      COD_NOT_READY: 'பணம் செலுத்தி பெற முடியவில்லை. ஆன்லைனில் செலுத்த விரும்புகிறீர்களா அல்லது வேறு டெலிவரி நேரம் வேண்டுமா?',
+      CUSTOMER_REFUSED: 'டெலிவரி ஏற்கப்படவில்லை. மீண்டும் முயற்சி செய்யவா அல்லது பார்சலை திருப்பி அனுப்பவா?',
+      FUTURE_DELIVERY_REQUESTED: 'அடுத்த 3 நாட்களில் டெலிவரி செய்யலாம். எந்த நாள், நேரம் வசதி—காலை, மதியம் அல்லது மாலை?'
+    },
+    askSlot: 'அடுத்த 3 நாட்களில் ஒரு நாளையும் காலை, மதியம் அல்லது மாலை நேரத்தையும் தேர்வு செய்யுங்கள்.',
+    askAddress: 'முழு வீட்டு/தெரு முகவரி, அருகிலுள்ள அடையாளம், 6 இலக்க அஞ்சல் குறியீட்டை அனுப்புங்கள்.',
+    confirm: (summary) => `உறுதிப்படுத்தவும்: ${summary}. ஆம் என்று பதிலளிக்கவும் அல்லது திருத்தத்தை அனுப்பவும்.`,
+    saved: (summary) => `உறுதி செய்யப்பட்டது. உங்கள் பார்சலில் ${summary} புதுப்பிக்கப்பட்டது.`,
+    unavailable: 'இந்த அஞ்சல் குறியீட்டிற்கு சேவை இல்லை. சரிபார்த்து வேறு குறியீட்டை அனுப்புங்கள்.',
+    noPromise: 'தள்ளுபடி அல்லது பணத்தைத் திரும்ப வழங்குவதாக உறுதி அளிக்க முடியாது. மீண்டும் டெலிவரி அல்லது திருப்பி அனுப்ப உதவுகிறேன்.',
+    refused: 'சரி. உங்கள் கோரிக்கைப்படி பார்சல் திருப்பி அனுப்பப்படும்.',
+    abuse: 'உங்கள் வருத்தம் புரிகிறது. எங்கள் செயல்பாட்டுக் குழு இதைக் கவனிக்கும். நன்றி.',
+    redirect: 'டெலிவரிக்கு உதவுகிறேன். புதிய நேரம், முகவரி மாற்றம் அல்லது ஆன்லைன் கட்டணம் எது வேண்டும்?',
+    optOut: 'உங்கள் எண் விலக்கப்பட்டுள்ளது. இனி செய்திகள் அனுப்பப்படாது.',
+    error: 'இப்போது பார்சலைப் புதுப்பிக்க முடியவில்லை. செயல்பாட்டுக் குழுவிடம் தெரிவித்துள்ளேன்.',
+    reminder: 'உங்கள் டெலிவரி குறித்து நினைவூட்டல். நேரம், முகவரி அல்லது ஆன்லைன் கட்டண விருப்பத்தைத் தெரிவிக்கவும். இது ஒரே நினைவூட்டல்.',
+    prepaid: 'ஆன்லைன் கட்டண கோரிக்கை பதிவு செய்யப்பட்டது. கட்டண இணைப்பை கேரியர் அனுப்புவார்.',
+    takeover: 'எங்கள் செயல்பாட்டுக் குழு இந்த உரையாடலைத் தொடரும்.'
+  }
+};
+
+const words = {
+  yes: /\b(yes|y|yeah|yep|ok|okay|correct|confirm|haan|ha|han|sahi|theek|ji)\b|हाँ|हां|हाँजी|ठीक|सही|ஆம்|ஆமாம்|சரி/i,
+  stop: /^\s*(?:stop|unsubscribe|opt\s*out)\s*[.!]*$|\b(?:stop|unsubscribe)\s+(?:sending|messaging|texting|contacting|messages)\b|\bstop\s+(?:bhejna|msg|message)\b|रोकिए|बंद करो|बंद करें|संदेश बंद|நிறுத்து|நிறுத்துங்கள்/i,
+  abuse: /\b(idiot|useless|stupid|pagal|bewakoof|bekaar|bakwas|chutiya|madarchod|go to hell)\b|बेकार|परेशान मत करो|பயனற்றவர்கள்|தொல்லை செய்யாதீர்கள்|முட்டாள்|அறிவில்லாத/i,
+  discount: /\b(discount|refund|money back|free delivery)\b|छूट|रिफंड|தள்ளுபடி|பணம் திரும்ப/i,
+  refusal: /\b(cancel|return|don't want|do not want|never ordered|not ordered|refuse|reject|wapas|nahi chahiye|nahi lena)\b|नहीं चाहिए|नहीं लेना|वापस|रद्द|வேண்டாம்|திருப்பி|ரத்து/i,
+  prepaid: /\b(pay online|online payment|prepaid|payment link|online pay|upi link|upi)\b|ऑनलाइन|भुगतान|பணம் செலுத்த|ஆன்லைனில்/i,
+  day0: /\b(today|aaj)\b|आज|இன்று/i,
+  day1: /\b(tomorrow|kal)\b|कल|நாளை/i,
+  day2: /\b(day after tomorrow|parso|parson)\b|परसों|நாளை மறுநாள்/i,
+  morning: /\b(morning|subah)\b|सुबह|காலை/i,
+  afternoon: /\b(afternoon|dopahar)\b|दोपहर|மதியம்/i,
+  evening: /\b(evening|shaam)\b|शाम|மாலை/i
+};
+
+function detectLanguage(text, fallback = 'en') {
+  if (/[஀-௿]/u.test(text)) return 'ta';
+  if (/[ऀ-ॿ]/u.test(text)) return 'hi';
+  if (/\b(haan|hai|ghar|kal|parso|nahi|chahiye|aap|mera|theek|sahi|bhejein)\b/i.test(text)) return 'hinglish';
+  return COPY[fallback] ? fallback : 'en';
+}
+
+function copyFor(language) {
+  return COPY[language] || COPY.en;
+}
+
+function has(pattern, text) {
+  return pattern.test(text);
+}
+
+function dayOffset(text) {
+  if (has(words.day2, text)) return 2;
+  if (has(words.day1, text)) return 1;
+  if (has(words.day0, text)) return 0;
+  return null;
+}
+
+function slotFor(text) {
+  if (has(words.morning, text)) return 'morning';
+  if (has(words.afternoon, text)) return 'afternoon';
+  if (has(words.evening, text)) return 'evening';
+  return null;
+}
+
+function parseAddress(text) {
+  const pinMatch = text.match(/(?:pincode|pin|zip(?:code)?|पिनकोड|பின்கோடு|அஞ்சல் குறியீடு)?\s*[:#-]?\s*(\d{5,6})(?!\d)/i);
+  const pinCandidate = pinMatch?.[1];
+  const pin = pinCandidate?.length === 6 ? pinCandidate : undefined;
+  const marker = /\b(?:landmark|near|close to|opposite|beside|besides|nearby|ke paas)\b|पास|लैंडमार्क|सामने|அருகில்|அடையாளம்/i;
+  const start = text.replace(/^(?:the )?address (?:is|:)?\s*(?:wrong|incorrect|गलत|galat hai)?[.:,।-]?\s*(?:it is\s*)?/i, '')
+    .replace(/^(?:address|pata|पता|முகவரி)\s*(?:galat hai|गलत है|தவறு)?[.:,।-]?\s*/i, '')
+    .replace(/^(?:ghar ka number missing tha|house no is missing|house number is missing)\.?\s*(?:full address\s*:\s*)?/i, '');
+  const withoutPin = start.replace(/[,;]?\s*(?:pincode|pin|zip(?:code)?|पिनकोड|பின்கோடு|அஞ்சல் குறியீடு)?\s*[:#-]?\s*\d{5,6}\s*/i, ' ').trim();
+  const reverseMarker = withoutPin.match(/,\s*([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
+  if (reverseMarker) {
+    return {
+      pin,
+      pinCandidate,
+      line1: withoutPin.slice(0, reverseMarker.index).replace(/[,\s]+$/, '').trim(),
+      landmark: reverseMarker[1].trim()
+    };
+  }
+  const match = marker.exec(withoutPin);
+  if (!match) return { pin, pinCandidate, line1: '', landmark: '' };
+  const line1 = withoutPin.slice(0, match.index).replace(/[,\s]+$/, '').trim();
+  const landmark = withoutPin.slice(match.index + match[0].length).replace(/^[\s,:-]+|[,.!?]+$/g, '').trim();
+  return { pin, pinCandidate, line1, landmark };
+}
+
+function detectAbuse(text) {
+  return has(words.abuse, text);
+}
+
+function actionKey(awb, action, payload) {
+  const hash = crypto.createHash('sha256').update(JSON.stringify(payload || {})).digest('hex').slice(0, 24);
+  return `ndr:${awb}:${action}:${hash}`;
+}
+
+function localDate(offset, now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const date = new Date(`${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}-${parts.find((p) => p.type === 'day').value}T12:00:00+05:30`);
+  date.setDate(date.getDate() + offset);
+  if (date.getDay() === 0) date.setDate(date.getDate() + 1);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(date);
+}
+
+function effectiveDayOffset(offset, now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(now);
+  const iso = `${parts.find((p) => p.type === 'year').value}-${parts.find((p) => p.type === 'month').value}-${parts.find((p) => p.type === 'day').value}`;
+  const target = new Date(`${iso}T12:00:00`);
+  target.setDate(target.getDate() + offset);
+  return target.getDay() === 0 ? offset + 1 : offset;
+}
+
+function formatSlot(language, offset, slot) {
+  const day = language === 'hi' ? ['आज', 'कल', 'परसों', '3 दिन बाद'][offset] :
+    language === 'ta' ? ['இன்று', 'நாளை', 'நாளை மறுநாள்', '3 நாட்களில்'][offset] :
+      language === 'hinglish' ? ['aaj', 'kal', 'parso', '3 din baad'][offset] :
+        ['today', 'tomorrow', 'the day after tomorrow', 'in 3 days'][offset];
+  return `${day}, ${slot}`;
+}
+
+function positive(text) {
+  return has(words.yes, text);
+}
+
+function classify(text, conversation) {
+  const language = detectLanguage(text, conversation.language);
+  const copy = copyFor(language);
+  if (has(words.stop, text)) return { type: 'stop', language, copy };
+  if (detectAbuse(text)) return { type: 'abuse', language, copy };
+  if (has(words.discount, text)) return { type: 'no_promise', language, copy };
+
+  if (conversation.pendingAction) {
+    if (!positive(text)) {
+      const revised = candidate(text, language, conversation);
+      return revised || { type: 'redirect', language, copy };
+    }
+    return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
+  }
+
+  const address = parseAddress(text);
+  if (address.pin || /\b(address|pata|house|flat|street|sector|road)\b|पता|முகவரி|घर|पिनकोड/i.test(text)) {
+    const line1 = address.line1 || conversation.addressDraft?.line1;
+    const landmark = address.landmark || conversation.addressDraft?.landmark;
+    if (address.pin && line1 && landmark) {
+      const payload = { line1, landmark, city: conversation.ndr.address?.city || conversation.ndr.city || '', pincode: address.pin };
+      conversation.addressDraft = null;
+      return { type: 'propose', action: 'address_update', payload, summary: `${line1}, landmark ${landmark}, pincode ${address.pin}`, language, copy };
+    }
+    if (address.line1 && address.landmark) conversation.addressDraft = { line1: address.line1, landmark: address.landmark };
+    return { type: 'ask_address', language, copy };
+  }
+  if (conversation.addressDraft && address.pin) {
+    const payload = {
+      ...conversation.addressDraft,
+      city: conversation.ndr.address?.city || conversation.ndr.city || '',
+      pincode: address.pin
+    };
+    const summary = `${payload.line1}, landmark ${payload.landmark}, pincode ${address.pin}`;
+    conversation.addressDraft = null;
+    return { type: 'propose', action: 'address_update', payload, summary, language, copy };
+  }
+
+  if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
+    return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy };
+  }
+  if (has(words.refusal, text) || conversation.ndr.reason_code === 'CUSTOMER_REFUSED') {
+    if (has(words.refusal, text)) return { type: 'propose', action: 'rto', payload: { reason: 'Customer requested return' }, summary: 'return of the shipment', language, copy };
+  }
+  return candidate(text, language, conversation) || { type: 'redirect', language, copy };
+}
+
+function candidate(text, language, conversation) {
+  const offset = dayOffset(text);
+  const slot = slotFor(text);
+  if (offset !== null || slot) {
+    if (offset === null || slot === null || offset < 0 || offset > 3) return { type: 'ask_slot', language, copy: copyFor(language) };
+    const actualOffset = effectiveDayOffset(offset);
+    if (actualOffset > 3) return { type: 'ask_slot', language, copy: copyFor(language) };
+    const date = localDate(actualOffset);
+    const payload = { date, slot, note: 'Customer confirmed via delivery chat' };
+    return { type: 'propose', action: 'reattempt', payload, summary: `${formatSlot(language, actualOffset, slot)} (${date})`, language, copy: copyFor(language) };
+  }
+  if (conversation.ndr.reason_code === 'COD_NOT_READY' && has(words.prepaid, text)) {
+    return { type: 'propose', action: 'prepaid', payload: {}, summary: 'online payment', language, copy: copyFor(language) };
+  }
+  return null;
+}
+
+module.exports = {
+  COPY,
+  actionKey,
+  classify,
+  copyFor,
+  dayOffset,
+  detectAbuse,
+  detectLanguage,
+  effectiveDayOffset,
+  formatSlot,
+  localDate,
+  parseAddress,
+  positive,
+  slotFor
+};

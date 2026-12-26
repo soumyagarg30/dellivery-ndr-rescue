@@ -1,0 +1,16 @@
+name: Pilot checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - run: node scripts/smoke.js
+      - run: docker build -t ndr .
+      - run: docker run --rm -v ndr-data:/app/data ndr node -e "require('fs').writeFileSync('/app/data/check','ok')"

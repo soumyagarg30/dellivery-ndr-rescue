@@ -1,0 +1,15 @@
+{
+  "name": "dellivery-ndr-rescue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multilingual NDR rescue agent and operations console",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "NODE_ENV=development node --watch src/server.js",
+    "test": "node --test",
+    "eval": "node scripts/eval.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

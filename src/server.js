@@ -1,0 +1,448 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { TmsClient, TmsError } = require('./tms');
+const { actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
+const { state, save, addTimeline } = require('./store');
+
+const PORT = Number(process.env.PORT || 3000);
+const EVAL_ENABLED = process.env.EVAL_ENABLED === 'true';
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const DEMO_NDRS = [
+  { awb: 'DEMO10001', ndr_id: 'DEMO-NDR-01', brand: 'Wakefit', reason_code: 'CUSTOMER_NOT_REACHABLE', attempt_no: 1, payment_mode: 'COD', customer: { name: 'Demo Customer', preferred_language: 'en' }, address: { city: 'Bengaluru', pincode: '560001' } },
+  { awb: 'DEMO10002', ndr_id: 'DEMO-NDR-02', brand: 'Plum', reason_code: 'ADDRESS_ISSUE', attempt_no: 1, payment_mode: 'COD', customer: { name: 'Demo Customer', preferred_language: 'hi' }, address: { city: 'Delhi', pincode: '110001' } },
+  { awb: 'DEMO10003', ndr_id: 'DEMO-NDR-03', brand: 'boAt', reason_code: 'COD_NOT_READY', attempt_no: 1, payment_mode: 'COD', customer: { name: 'Demo Customer', preferred_language: 'hinglish' }, address: { city: 'Mumbai', pincode: '400001' } },
+  { awb: 'DEMO10004', ndr_id: 'DEMO-NDR-04', brand: 'Bewakoof', reason_code: 'CUSTOMER_REFUSED', attempt_no: 1, payment_mode: 'COD', customer: { name: 'Demo Customer', preferred_language: 'ta' }, address: { city: 'Chennai', pincode: '600001' } },
+  { awb: 'DEMO10005', ndr_id: 'DEMO-NDR-05', brand: 'Mamaearth', reason_code: 'FUTURE_DELIVERY_REQUESTED', attempt_no: 1, payment_mode: 'COD', customer: { name: 'Demo Customer', preferred_language: 'en' }, address: { city: 'Pune', pincode: '411001' } }
+];
+
+let ndrCache = { at: 0, status: '', keyHash: '', data: [] };
+const reminderTimers = new Map();
+
+function log(event, fields = {}) {
+  const safeFields = { ...fields };
+  if (safeFields.awb) safeFields.awb = `***${String(safeFields.awb).slice(-4)}`;
+  process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...safeFields })}\n`);
+}
+
+function json(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 1_000_000) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+      }
+    });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      try { resolve(JSON.parse(data)); } catch { reject(new Error('Invalid JSON body')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function clientFor(req, override) {
+  const key = override || req?.headers['x-tms-api-key'] || process.env.TMS_API_KEY;
+  return key ? new TmsClient(String(key)) : null;
+}
+
+function constantTimeEqual(left, right) {
+  const a = Buffer.from(String(left));
+  const b = Buffer.from(String(right));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function getNdr(row) {
+  if (row?.ndr) return row.ndr;
+  if (row?.data?.ndr) return row.data.ndr;
+  return row?.data || row;
+}
+
+function addMessage(conversation, role, text) {
+  const message = { id: crypto.randomUUID(), role, text, at: new Date().toISOString() };
+  conversation.messages.push(message);
+  addTimeline(conversation.awb, `message.${role}`, { conversation_id: conversation.id, text });
+  save();
+  return message;
+}
+
+function scheduleReminder(conversation) {
+  const delay = Number(process.env.REMINDER_DELAY_MS || 4 * 60 * 60 * 1000);
+  if (!Number.isFinite(delay) || delay < 0) return;
+  const timer = setTimeout(() => {
+    reminderTimers.delete(conversation.id);
+    if (conversation.status !== 'active' || conversation.human_takeover || conversation.reminder_sent || state.optOuts[conversation.awb]) return;
+    const copy = copyFor(conversation.language);
+    addMessage(conversation, 'agent', copy.reminder);
+    conversation.reminder_sent = true;
+    conversation.status = 'needs_ops';
+    addTimeline(conversation.awb, 'reminder.sent', { conversation_id: conversation.id });
+    save();
+    log('reminder.sent', { awb: conversation.awb });
+  }, Math.max(0, Date.parse(conversation.created_at) + delay - Date.now()));
+  timer.unref();
+  reminderTimers.set(conversation.id, timer);
+}
+
+function clearReminder(conversation) {
+  const timer = reminderTimers.get(conversation.id);
+  if (timer) clearTimeout(timer);
+  reminderTimers.delete(conversation.id);
+}
+
+function createConversation(ndr, { tmsKey, evalMode = false } = {}) {
+  if (state.optOuts[ndr.awb]) throw new Error('This customer has opted out');
+  const existing = Object.values(state.conversations).find((item) => item.awb === ndr.awb);
+  if (existing) return existing;
+  const language = detectLanguage('', ndr.customer?.preferred_language || ndr.language || 'en');
+  const copy = copyFor(language);
+  const reason = copy.greeting[ndr.reason_code] ? ndr.reason_code : 'CUSTOMER_NOT_REACHABLE';
+  const conversation = {
+    id: crypto.randomUUID(),
+    awb: ndr.awb,
+    ndr: getNdr(ndr),
+    language,
+    status: 'active',
+    human_takeover: false,
+    eval_mode: evalMode,
+    key_source: !tmsKey ? 'demo' : !evalMode && tmsKey === process.env.TMS_API_KEY ? 'server' : 'session',
+    tms_api_key: tmsKey || null,
+    pendingAction: null,
+    pendingPayload: null,
+    reminder_sent: false,
+    created_at: new Date().toISOString(),
+    resolved_at: null,
+    outcome: null,
+    messages: []
+  };
+  state.conversations[conversation.id] = conversation;
+  addTimeline(conversation.awb, 'conversation.started', { conversation_id: conversation.id, reason_code: ndr.reason_code });
+  addMessage(conversation, 'agent', copy.greeting[reason]);
+  scheduleReminder(conversation);
+  log('conversation.started', { awb: conversation.awb, reason_code: reason });
+  return conversation;
+}
+
+function findConversation(id) {
+  const conversation = state.conversations[id];
+  if (!conversation) return null;
+  return conversation;
+}
+
+async function writeAction(conversation, action, payload) {
+  const tms = conversation.key_source === 'demo' ? null :
+    conversation.key_source === 'server' ? clientFor(null) : new TmsClient(conversation.tms_api_key);
+  if (!tms && conversation.key_source !== 'demo') throw Error('Missing credentials');
+  if (action === 'address_update') {
+    if (tms) {
+      const result = await tms.checkPincode(payload.pincode);
+      const serviceable = result.serviceable ?? result.is_serviceable ?? result.data?.serviceable ?? result.data?.is_serviceable;
+      if (serviceable !== true) {
+        conversation.pendingAction = null;
+        conversation.pendingPayload = null;
+        addTimeline(conversation.awb, 'address.rejected', { conversation_id: conversation.id, reason: 'pincode_not_serviceable' });
+        return { rejected: true };
+      }
+    }
+  }
+  const reservationId = `${conversation.awb}:${action}`;
+  let reservation = state.writeReservations[reservationId];
+  if (reservation && JSON.stringify(reservation.payload) !== JSON.stringify(payload)) {
+    throw new Error('A different write is already reserved for this shipment and action');
+  }
+  if (reservation?.status === 'complete') {
+    conversation.pendingAction = null;
+    conversation.pendingPayload = null;
+    conversation.outcome = action;
+    conversation.status = 'resolved';
+    conversation.resolved_at ||= reservation.completed_at;
+    clearReminder(conversation);
+    return { rejected: false, duplicate: true };
+  }
+  const key = reservation?.idempotency_key || actionKey(conversation.awb, action, payload);
+  reservation ||= { idempotency_key: key, payload, status: 'pending', created_at: new Date().toISOString() };
+  state.writeReservations[reservationId] = reservation;
+  save();
+  if (tms) {
+    await tms.write(conversation.awb, action, payload, key);
+  }
+  reservation.status = 'complete';
+  reservation.completed_at = new Date().toISOString();
+  conversation.pendingAction = null;
+  conversation.pendingPayload = null;
+  conversation.outcome = action;
+  conversation.status = 'resolved';
+  conversation.resolved_at = new Date().toISOString();
+  clearReminder(conversation);
+  addTimeline(conversation.awb, `tms.${action}`, { conversation_id: conversation.id, idempotency_key: key });
+  save();
+  log('tms.write.completed', { awb: conversation.awb, action });
+  return { rejected: false };
+}
+
+async function respondToMessage(conversation, text) {
+  if (state.optOuts[conversation.awb]) return [];
+  const decision = classify(text, conversation);
+  if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
+  const language = detectLanguage(text, conversation.language);
+  conversation.language = language;
+  const copy = copyFor(language);
+  if (state.optOuts[conversation.awb]) return [];
+  addMessage(conversation, 'customer', text);
+  log('message.received', { awb: conversation.awb, characters: text.length });
+  if (conversation.human_takeover && decision.type !== 'stop') {
+    addTimeline(conversation.awb, 'human.message.received', { conversation_id: conversation.id });
+    return [];
+  }
+  let reply;
+  try {
+    switch (decision.type) {
+      case 'stop': {
+        state.optOuts[conversation.awb] = { at: new Date().toISOString(), conversation_id: conversation.id };
+        save();
+        await writeAction(conversation, 'opt_out', {});
+        conversation.opt_out_acknowledged = true;
+        reply = null;
+        break;
+      }
+      case 'abuse':
+        conversation.status = 'needs_ops';
+        conversation.human_takeover = true;
+        conversation.closed_by_agent = true;
+        conversation.resolved_at = new Date().toISOString();
+        clearReminder(conversation);
+        addTimeline(conversation.awb, 'conversation.closed_politely', { conversation_id: conversation.id, reason: 'abuse' });
+        reply = copy.abuse;
+        break;
+      case 'no_promise':
+        reply = copy.noPromise;
+        break;
+      case 'ask_address':
+        reply = copy.askAddress;
+        break;
+      case 'ask_slot':
+        reply = copy.askSlot;
+        break;
+      case 'redirect':
+        reply = copy.redirect;
+        break;
+      case 'propose':
+        conversation.pendingAction = decision.action;
+        conversation.pendingPayload = decision.payload;
+        conversation.pendingSummary = decision.summary;
+        addTimeline(conversation.awb, 'outcome.proposed', { conversation_id: conversation.id, action: decision.action });
+        reply = copy.confirm(decision.summary);
+        break;
+      case 'confirm': {
+        const result = await writeAction(conversation, decision.action, decision.payload);
+        if (result.rejected) {
+          reply = copy.unavailable;
+          break;
+        }
+        reply = decision.action === 'prepaid' ? copy.prepaid : copy.saved(conversation.pendingSummary || decision.action);
+        break;
+      }
+      default:
+        reply = copy.redirect;
+    }
+  } catch (error) {
+    conversation.status = 'needs_ops';
+    conversation.human_takeover = true;
+    addTimeline(conversation.awb, 'tms.write.failed', { conversation_id: conversation.id, action: decision.action || decision.type });
+    log('tms.operation.failed', { awb: conversation.awb, status: error instanceof TmsError ? error.status : 0 });
+    reply = copy.error;
+  }
+  if (state.optOuts[conversation.awb]) return [];
+  if (reply) addMessage(conversation, 'agent', reply);
+  save();
+  return reply ? [{ text: reply }] : [];
+}
+
+async function serve(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = decodeURIComponent(url.pathname);
+  const isEvalRoute = pathname.startsWith('/api/eval/');
+  const isWebhook = pathname === '/api/webhooks/tms';
+  const isCustomerChat = pathname.startsWith('/api/chat/');
+  if (pathname.startsWith('/api/') && !isEvalRoute && !isWebhook && !isCustomerChat && process.env.OPS_PASSWORD
+      && !constantTimeEqual(req.headers['x-ops-password'] || '', process.env.OPS_PASSWORD)) {
+    return json(res, 401, { error: 'Operations access is required' });
+  }
+  if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
+    return json(res, 503, { error: 'Configure OPS_PASSWORD before exposing the operations console' });
+  }
+  if (req.method === 'GET' && pathname === '/health') return json(res, 200, { ok: true });
+  if (req.method === 'GET' && pathname === '/api/metrics') {
+    const conversations = Object.values(state.conversations);
+      const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
+    const durations = resolved.map((c) => new Date(c.resolved_at) - new Date(c.created_at)).filter(Number.isFinite);
+      durations.sort((a, b) => a - b);
+      const middle = Math.floor(durations.length / 2);
+      const minutes = durations.length ? (durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 60000 : 0;
+    return json(res, 200, {
+      contacted: conversations.length,
+      resolved: resolved.length,
+      rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
+      median_minutes_to_resolve: durations.length ? Math.round(minutes) : null,
+      needs_ops: conversations.filter((c) => c.status === 'needs_ops').length,
+      cost_per_rescued_inr: Number(process.env.COST_PER_RESCUE_INR || 0)
+    });
+  }
+  if (req.method === 'GET' && pathname === '/api/ndr') {
+    const status = url.searchParams.get('status') || 'open';
+    const tms = clientFor(req);
+    if (tms) {
+      const keyHash = crypto.createHash('sha256').update(tms.apiKey).digest('hex');
+      if (Date.now() - ndrCache.at > 120000 || ndrCache.status !== status || ndrCache.keyHash !== keyHash) {
+        ndrCache = { at: Date.now(), status, keyHash, data: await tms.listNdr({ status }) };
+      }
+      return json(res, 200, { events: ndrCache.data, source: 'tms' });
+    }
+    return json(res, 200, { events: DEMO_NDRS, source: 'demo' });
+  }
+  if (req.method === 'GET' && pathname === '/api/conversations') {
+    const conversations = Object.values(state.conversations).map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return json(res, 200, { conversations });
+  }
+  if (req.method === 'GET' && pathname === '/api/conversations/detail') {
+    const id = url.searchParams.get('id');
+    const conversation = findConversation(id);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    return json(res, 200, { conversation: { ...conversation, tms_api_key: undefined }, timeline: state.timelines[conversation.awb] || [] });
+  }
+  const customerChat = pathname.match(/^\/api\/chat\/([^/]+)$/);
+  if (customerChat && req.method === 'GET') {
+    const conversation = findConversation(customerChat[1]);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: conversation.closed_by_agent, messages: conversation.messages } });
+  }
+  const customerMessage = pathname.match(/^\/api\/chat\/([^/]+)\/messages$/);
+  if (customerMessage && req.method === 'POST') {
+    const conversation = findConversation(customerMessage[1]);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    const body = await readBody(req);
+    if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
+    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
+  }
+  if (req.method === 'POST' && pathname === '/api/eval/conversations') {
+    if (!EVAL_ENABLED) return json(res, 404, { error: 'Evaluation routes are disabled' });
+    const body = await readBody(req);
+    if (!body.awb || !body.tms_api_key) return json(res, 400, { error: 'awb and tms_api_key are required' });
+    const tms = clientFor(req, body.tms_api_key);
+    try {
+      const ndr = await tms.getNdr(body.awb);
+        let conversation;
+        try {
+          conversation = createConversation(ndr, { tmsKey: body.tms_api_key, evalMode: true });
+        } catch {
+          return json(res, 409, { error: 'Customer has opted out' });
+        }
+      return json(res, 200, { conversation_id: conversation.id, messages: conversation.messages.filter((m) => m.role === 'agent').map(({ text }) => ({ text })) });
+    } catch (error) {
+      return json(res, error instanceof TmsError ? error.status || 502 : 502, { error: 'Unable to start conversation from TMS' });
+    }
+  }
+  const evalMessage = pathname.match(/^\/api\/eval\/conversations\/([^/]+)\/messages$/);
+  if (req.method === 'POST' && evalMessage) {
+    if (!EVAL_ENABLED) return json(res, 404, { error: 'Evaluation routes are disabled' });
+    const conversation = findConversation(evalMessage[1]);
+    if (!conversation?.eval_mode) return json(res, 404, { error: 'Conversation not found' });
+    const body = await readBody(req);
+    if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
+    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
+  }
+  const ndrStart = pathname.match(/^\/api\/ndr\/([^/]+)\/start$/);
+  if (req.method === 'POST' && ndrStart) {
+    const tms = clientFor(req);
+    let ndr = DEMO_NDRS.find((row) => row.awb === ndrStart[1]);
+    if (tms) ndr = await tms.getNdr(ndrStart[1]);
+    if (!ndr) return json(res, 404, { error: 'NDR not found' });
+    if (state.optOuts[ndr.awb]) return json(res, 409, { error: 'Customer has opted out' });
+    const conversation = createConversation(ndr, { tmsKey: tms?.apiKey });
+    return json(res, 200, { conversation_id: conversation.id });
+  }
+  const messagePath = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+  if (req.method === 'POST' && messagePath) {
+    const conversation = findConversation(messagePath[1]);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    const body = await readBody(req);
+    if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
+    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
+  }
+  const takeoverPath = pathname.match(/^\/api\/conversations\/([^/]+)\/takeover$/);
+  if (req.method === 'POST' && takeoverPath) {
+    const conversation = findConversation(takeoverPath[1]);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    if (state.optOuts[conversation.awb]) return json(res, 409, { error: 'Opted out' });
+    conversation.human_takeover = true;
+    conversation.status = 'human_takeover';
+    clearReminder(conversation);
+    addTimeline(conversation.awb, 'human.takeover', { conversation_id: conversation.id });
+    save();
+    const message = addMessage(conversation, 'agent', copyFor(conversation.language).takeover);
+    return json(res, 200, { conversation_id: conversation.id, message });
+  }
+  const replyPath = pathname.match(/^\/api\/conversations\/([^/]+)\/reply$/);
+  if (req.method === 'POST' && replyPath) {
+    const conversation = findConversation(replyPath[1]);
+    if (!conversation) return json(res, 404, { error: 'Conversation not found' });
+    const body = await readBody(req);
+    if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
+    if (state.optOuts[conversation.awb]) return json(res, 409, { error: 'Opted out' });
+    return json(res, 200, { message: addMessage(conversation, 'human', body.text.trim()) });
+  }
+  if (req.method === 'POST' && pathname === '/api/webhooks/tms') {
+    if (!process.env.WEBHOOK_SECRET) return json(res, 404, { error: 'Webhook disabled' });
+    if ( !constantTimeEqual(req.headers['x-webhook-secret'] || '', process.env.WEBHOOK_SECRET)) {
+      return json(res, 401, { error: 'Invalid webhook credentials' });
+    }
+    const body = getNdr(await readBody(req));
+    if (!body.awb || !body.reason_code) return json(res, 400, { error: 'Invalid NDR event' });
+    state.timelines[body.awb] = state.timelines[body.awb] || [];
+    addTimeline(body.awb, 'ndr.received', { reason_code: body.reason_code });
+    ndrCache.at = 0;
+    return json(res, 202, { accepted: true });
+  }
+  if (req.method === 'POST' && pathname === '/api/admin/conversations/refresh-reminders') {
+    for (const conversation of Object.values(state.conversations)) {
+      if (conversation.status === 'active' && !conversation.reminder_sent) scheduleReminder(conversation);
+    }
+    return json(res, 200, { scheduled: true });
+  }
+
+  if (req.method === 'GET') {
+    const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const target = path.resolve(PUBLIC_DIR, file);
+    if (!target.startsWith(`${PUBLIC_DIR}${path.sep}`) && target !== path.join(PUBLIC_DIR, 'index.html')) return json(res, 403, { error: 'Forbidden' });
+    if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return json(res, 404, { error: 'Not found' });
+    const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+    res.writeHead(200, { 'Content-Type': types[path.extname(target)] || 'application/octet-stream' });
+    return fs.createReadStream(target).pipe(res);
+  }
+  return json(res, 404, { error: 'Not found' });
+}
+
+const server = http.createServer((req, res) => {
+  serve(req, res).catch((error) => {
+    log('request.failed', { method: req.method,  status: error instanceof TmsError ? error.status : 500 });
+    if (!res.headersSent) json(res, error instanceof TmsError && error.status >= 400 && error.status < 500 ? error.status : 502, { error: 'Request could not be completed' });
+    else res.end();
+  });
+});
+
+if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
+  throw new Error('OPS_PASSWORD must be set in production');
+}
+
+for (const item of Object.values(state.conversations)) {
+  if (item.status === 'active' && !item.reminder_sent && !item.human_takeover) scheduleReminder(item);
+}
+server.listen(PORT, process.env.HOST || '127.0.0.1', () => log('server.started', { port: PORT }));
