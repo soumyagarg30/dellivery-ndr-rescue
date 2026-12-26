@@ -78,3 +78,15 @@ test('combines split dates and times while rejecting unavailable days',()=>{
   assert.equal(classify('parso',c).type,'ask_slot');
   assert.equal(classify('shaam ko mummy ghar pe hongi',c).payload.slot,'evening');
 });
+test('off-topic questions cannot seed a delivery date',()=>{
+  const c=conversation('CUSTOMER_NOT_REACHABLE');
+  assert.equal(classify('Who won the match today?',c).type,'redirect');
+  assert.equal(classify('evening',c).type,'ask_slot');
+});
+test('variable cost includes model and channel charges only when rates are known',()=>{
+  const {costPerChange}=require('../src/policy');
+  const chats=[{awb:'A',messages:[{role:'customer'},{role:'agent'}]}];
+  const events={A:[{type:'model.classified',inputTokens:1000,outputTokens:100}]};
+  assert.equal(costPerChange(chats,events,1,{}),null);
+  assert.equal(costPerChange(chats,events,1,{CHANNEL_COST_INR:'1',INPUT_INR_PER_MILLION:'100',OUTPUT_INR_PER_MILLION:'200'}),1.12);
+});

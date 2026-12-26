@@ -104,11 +104,10 @@ function renderConversation(conversation, timeline = []) {
     <div class="chat-actions"><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Desk connected' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
     <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
-    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="${takeover ? 'Reply to customer…' : 'Test a customer message…'}" autocomplete="off"><button class="send-button">${takeover ? 'Send reply' : 'Send'}</button></form>
+    <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Reply to customer…" autocomplete="off"><button class="send-button">Send reply</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
-  $('#chat-form').hidden = closed;
-  if (closed) $('#chat-form').style.display = 'none';
-  $('#takeover-button').disabled = closed;
+  if (closed || !takeover) $('#chat-form').style.display = 'none';
+  $('#takeover-button').disabled = closed || takeover;
   $('#chat-body').scrollTop = $('#chat-body').scrollHeight;
   $('#close-chat').onclick = () => {
     activeConversation = selectedNdr = null;
@@ -128,11 +127,8 @@ function renderConversation(conversation, timeline = []) {
     if (!text) return;
     $('#chat-input').value = '';
     try {
-      if (activeConversation.human_takeover) {
-        await api(`/api/conversations/${activeConversation.id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-      } else {
-        await api(`/api/conversations/${activeConversation.id}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-      }
+      if (!activeConversation.human_takeover) return;
+      await api(`/api/conversations/${activeConversation.id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
       await openConversation(activeConversation.id);
       await refresh();
     } catch (error) { alert(error.message); }
@@ -155,12 +151,16 @@ async function refresh() {
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
   $('#connection-label').textContent = source === 'demo' ? 'Demo mode' : ndrData.feed?.failed ? 'Sync failed · retrying' : ndrData.feed?.running ? 'Syncing shipments…' : 'TMS connected';
   if (ndrData.feed) $('#source-label').textContent = 'Automatic intake · ' + (ndrData.feed.last_success ? 'Last sync ' + timeLabel(ndrData.feed.last_success) : 'Waiting for first full sync');
+  if (source === 'pilot') {
+    $('#connection-label').textContent = 'Local simulator';
+    $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
+  }
   $('#source-label').textContent += metrics.model ? ' · Intent model configured: ' + metrics.model : ' · Local rules only';
   $('#metric-contacted').textContent = metrics.contacted;
   $('#metric-resolved').textContent = metrics.resolved;
   $('#metric-rate').textContent = `${metrics.rescued_pct}%`;
   $('#metric-time').textContent = metrics.median_minutes_to_resolve === null ? '—' : metrics.median_minutes_to_resolve;
-  $('#metric-cost').textContent = `₹${Number(metrics.cost_per_rescued_inr || 0).toFixed(2)}`;
+  $('#metric-cost').textContent = metrics.cost_per_rescued_inr == null ? "—" : `₹${Number(metrics.cost_per_rescued_inr).toFixed(2)}`;
   renderQueue();
   await syncChat();
 }

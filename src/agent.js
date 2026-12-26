@@ -220,6 +220,9 @@ function classify(text, conversation) {
   if (/^(?:human|agent|talk to (?:a )?(?:person|human|agent)|agent se baat|एजेंट से बात करें|உதவியாளரிடம் பேச வேண்டும்)[.!]?$/i.test(text)) {
     return { type: 'handoff', language, copy };
   }
+  if (/\b(cricket|score|match|weather|movie|football|joke|politics)\b|मैच|मौसम|மேட்ச்|வானிலை/i.test(text)) {
+    return {type:'redirect',language,copy,offTopic:true};
+  }
   if (conversation.pendingAction && positive(text)) {
     return { type: 'confirm', action: conversation.pendingAction, payload: conversation.pendingPayload, language, copy };
   }

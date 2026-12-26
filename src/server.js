@@ -1,4 +1,5 @@
 const http = require('node:http');
+const {policyFor,costPerChange} = require('./policy');
 const {infer} = require('./model');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -146,7 +147,9 @@ function createConversation(ndr, { tmsKey, evalMode = false } = {}) {
     if (existing.eval_mode !== evalMode || (existing.key_source === 'session' && existing.tms_api_key !== tmsKey)) throw Error('Different session');
     return existing;
   }
-  const language = detectLanguage('', ndr.customer?.preferred_language || ndr.language || 'en');
+  const policy = policyFor(ndr.brand);
+  const preferred = detectLanguage('', ndr.customer?.preferred_language || ndr.language || 'en');
+  const language = policy.languages.includes(preferred) ? preferred : policy.languages[0];
   const copy = copyFor(language);
   const reason = copy.greeting[ndr.reason_code] ? ndr.reason_code : 'CUSTOMER_NOT_REACHABLE';
   const conversation = {
@@ -170,7 +173,9 @@ function createConversation(ndr, { tmsKey, evalMode = false } = {}) {
   state.conversations[conversation.id] = conversation;
   byAwb.set(ndr.awb,conversation);
   addTimeline(conversation.awb, 'conversation.started', { conversation_id: conversation.id, reason_code: ndr.reason_code });
-  addMessage(conversation, 'agent', copy.greeting[reason]);
+  const hello = {en:'Hi! ',hi:'नमस्ते! ',ta:'வணக்கம்! ',hinglish:'Namaste! '};
+  const greeting = reason === 'COD_NOT_READY' && !policy.actions.includes('prepaid') ? copy.askSlot : copy.greeting[reason];
+  addMessage(conversation, 'agent', (policy.tone === 'friendly' ? hello[language] : '') + greeting);
   scheduleReminder(conversation);
   log('conversation.started', { awb: conversation.awb, reason_code: reason });
   return conversation;
@@ -265,7 +270,7 @@ async function handleTurn(conversation, text) {
     addTimeline(conversation.awb, 'human.message.received', { conversation_id: conversation.id });
     return [];
   }
-  if (canInfer && decision.type === 'redirect' && process.env.OPENAI_API_KEY) {
+  if (canInfer && !decision.offTopic && decision.type === 'redirect' && process.env.OPENAI_API_KEY) {
     const result = await infer(text,conversation);
     if (suppressed(conversation.ndr) || conversation.human_takeover) return [];
     if (result) {
@@ -275,6 +280,12 @@ async function handleTurn(conversation, text) {
         decision = classify('online payment',conversation);
       } else if (Object.hasOwn(mapped,result.intent)) decision.type = mapped[result.intent];
     }
+  }
+  const policy = policyFor(conversation.ndr.brand);
+  if (decision.type !== 'stop' && decision.type !== 'abuse' &&
+      (!policy.languages.includes(language) || (decision.action && !policy.actions.includes(decision.action)))) {
+    conversation.pendingAction = conversation.pendingPayload = null;
+    decision = {type:'handoff'};
   }
   let reply;
   try {
@@ -396,7 +407,7 @@ async function serve(req, res) {
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
       median_minutes_to_resolve: durations.length ? Math.round(minutes) : null,
       needs_ops: conversations.filter((c) => c.status === 'needs_ops').length,
-      cost_per_rescued_inr: Number(process.env.COST_PER_RESCUE_INR || 0)
+      cost_per_rescued_inr: costPerChange(conversations,state.timelines,resolved.length)
     });
   }
   if (req.method === 'POST' && pathname === '/api/demo/chat') {
@@ -410,7 +421,7 @@ async function serve(req, res) {
     const tms = clientFor(req);
     if (automated && tms?.apiKey === process.env.TMS_API_KEY && status === 'open') {
       const events = [...byAwb.values()].filter(c => c.key_source === 'server').map(c=>c.ndr);
-      return json(res,200,{events,source:'tms',feed});
+      return json(res,200,{events,source:process.env.LOCAL_PILOT === 'true' ? 'pilot' : 'tms',feed});
     }
     if (tms) {
       const keyHash = crypto.createHash('sha256').update(tms.apiKey).digest('hex');
@@ -441,7 +452,7 @@ async function serve(req, res) {
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
       pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,
-      reason: conversation.ndr.reason_code, demo: conversation.key_source === 'demo', messages: conversation.messages } });
+      allowed:policyFor(conversation.ndr.brand).actions, reason: conversation.ndr.reason_code, demo: process.env.LOCAL_PILOT === 'true' || conversation.key_source === 'demo', messages: conversation.messages } });
   }
   const customerMessage = pathname.match(/^\/api\/chat\/([^/]+)\/messages$/);
   if (customerMessage && req.method === 'POST') {
@@ -568,5 +579,6 @@ if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
 for (const item of Object.values(state.conversations)) {
   if (item.status === 'active' && !item.reminder_sent && !item.human_takeover) scheduleReminder(item);
 }
+if (!automated && !process.env.TMS_API_KEY && process.env.DEMO_INTAKE === 'true') ingest(DEMO_NDRS);
 if (automated) poll();
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => log('server.started', { port: PORT }));

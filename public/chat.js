@@ -26,8 +26,8 @@ function showChoices(closed) {
   form.hidden = closed;
   replies.replaceChildren();
   if (closed || conversation.human) return;
-  const choices = conversation.pending ? [0,1] : [4];
-  if (!conversation.pending) {
+  const choices = conversation.pending ? [0,1] : conversation.allowed.includes("address_update") ? [4] : [];
+  if (!conversation.pending && conversation.allowed.includes("reattempt")) {
     const calendar = document.createElement('div');
     calendar.className = 'calendar';
     const times = document.createElement('div');
@@ -57,7 +57,7 @@ function showChoices(closed) {
       if (calendar.children.length === 1) tab.click();
     }
   }
-  if (!conversation.pending && conversation.reason === 'COD_NOT_READY') choices.unshift(3);
+  if (!conversation.pending && conversation.reason === 'COD_NOT_READY' && conversation.allowed.includes('prepaid')) choices.unshift(3);
   for (const index of [...choices,2]) {
     const button = document.createElement('button');
     button.type = 'button';

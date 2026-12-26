@@ -4,6 +4,14 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 [Discovery](docs/discovery.md) · [Architecture](ARCHITECTURE.md) · [Deploy with Render](https://render.com/deploy?repo=https://github.com/soumyagarg30/dellivery-ndr-rescue)
 
+## Run the supplied 2,000-event pilot
+
+```sh
+unzip -p /path/to/pilot.zip ndr_events.jsonl | node scripts/local-pilot.cjs -
+```
+
+Open http://127.0.0.1:3194. This loopback simulator serves the supplied events over HTTP in 50-row pages. Allow about 90 seconds for ingestion and refresh the inbox. Open a shipment and select **Customer chat ↗**. Type your own messages there. Operators can observe, then take over to reply. No customer turns are preloaded. The journal in `data/local-pilot/sandbox.jsonl` records simulated writes. This simulator checks PIN format only. It ignores external credentials and has no external messaging or model calls. Use a fresh PILOT_DIR for a separate run.
+
 ## Local demo
 
 Run `npm start` and open http://127.0.0.1:3000. With no keys there is no login and the inbox shows five synthetic shipments. Select **Start chat**, open **Customer chat**, send “tomorrow evening” on the first shipment and confirm the proposed slot. Refresh the desk to inspect the timeline. Try STOP on another shipment. Use a new data directory for a clean run.
@@ -23,15 +31,30 @@ Export variables before startup or run `node --env-file=.env src/server.js` on N
 | DATA_DIR | Defaults to ./data. Mount persistent writable storage for a single instance. |
 | EVAL_ENABLED | Defaults to false. Enable only on a separate evaluator instance. |
 | REMINDER_DELAY_MS | 14400000 by default. Negative disables reminders. |
-| COST_PER_RESCUE_INR | Manual estimate, defaults to zero. |
+| COST_PER_RESCUE_INR | Optional manual override. Unknown costs display a dash. |
+| AUTO_INGEST, POLL_INTERVAL_MS | A server TMS key starts polling unless explicitly disabled with false. Default pause after a pass is 120000 ms. |
+| OPENAI_API_KEY, OPENAI_MODEL | Optional server-side classifier for unclear non-eval messages. Default model is gpt-4.1-mini. |
+| BRAND_POLICIES | JSON keyed by exact brand name. Example below. |
+| DEMO_INTAKE | Set true to open all five local demo chats automatically. |
+
+Example policy for a test brand
+```json
+{"Example":{"tone":"friendly","languages":["en","hi"],"actions":["reattempt","address_update"]}}
+```
+
+Unsupported actions and languages route to staff. STOP remains available. Cost per confirmed positive change divides fixed pilot costs plus outbound message charges and recorded model token charges by confirmed positive changes. Set PILOT_FIXED_COST_INR, CHANNEL_COST_INR, INPUT_INR_PER_MILLION and OUTPUT_INR_PER_MILLION to your actual rates. This estimate excludes unrecorded provider usage and needs final delivery reconciliation.
 
 ## Verification
 
 ```sh
 npm test
 node scripts/smoke.js
+node scripts/pilot.cjs
+unzip -p /path/to/pilot.zip sample_conversations.jsonl | node scripts/replay.cjs -
 unzip -p /path/to/pilot.zip sample_conversations.jsonl | npm run eval -- -
 ```
+
+The HTTP replay exercises both exact hooks with a stub transport and in-memory store, including confirmation, payload fields, reminder escalation and silent STOP. The pilot integration suite separately tests pagination, duplicate webhooks and a lost acknowledgement.
 
 The v1.1 sample scored 300/300 on final action labels. The harness counts proposals and infers silence from empty turns. It does not verify every field, delivery or TMS acceptance. Smoke tests use ports 3197 and a random loopback port, temporary storage and a local TMS substitute.
 
@@ -43,11 +66,11 @@ Optional `node scripts/sandbox.js` creates a disposable tenant and checks two pa
 
 The Render Blueprint requests a paid Starter service and 1 GB disk. Review charges before applying. Retrieve the generated ops password from the service environment. Check /health, authenticated inbox access and state after a restart. Start with synthetic data. Keep HTTPS enabled and protect private chat links. Docker users can build with `docker build -t ndr .` and run with `docker run --rm -p 127.0.0.1:3000:3000 -e OPS_PASSWORD -v ndr-data:/app/data ndr` after exporting a strong password.
 
-English, Hindi, Hinglish and Tamil rules cover scheduling, addresses, prepaid requests, returns and safety intents. The desk supports takeover, a timeline and one reminder. STOP suppression is shipment-scoped. Chat links are shared manually. No external messaging provider or unattended contact SLA is implemented. Rescue metrics count positive actions, including simulated ones. Final delivery and actual cost require reconciliation.
+English, Hindi, Hinglish and Tamil rules cover scheduling, addresses, prepaid requests, returns and safety intents. The desk supports takeover, a timeline and one reminder. STOP suppresses the shipment and matching phone numbers in this store. The sample asks for an acknowledgement but the brief prohibits post-STOP messaging, so the customer sees a closed chat without a new message. Chat links are shared manually. No external messaging provider or unattended contact SLA is implemented. Rescue metrics count positive actions, including simulated ones. Final delivery and actual cost require reconciliation.
 
 ## AI usage log
 
-Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, regression tests, documentation and deployment configuration. Verification used synthetic pilot examples and local HTTP fixtures. The running agent uses deterministic rules and sends no messages to an LLM.
+Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, regression tests, documentation and deployment configuration. Verification used synthetic pilot examples and local HTTP fixtures. Deterministic rules own all writes. The optional OpenAI Responses classifier receives allowlisted words and bounded context for ambiguous messages. It cannot write, confirm or generate customer-visible text. Number-bearing messages, address drafts, pending confirmations and evaluation turns skip it. Only stubbed responses have been tested. No model key is bundled.
 
 ## Chatbot walkthrough
 

@@ -6,7 +6,7 @@ The brief puts first-attempt failure at 18% of COD shipments. Forty operators wo
 
 ## Proposed desk workflow
 
-1. Use the failed-attempt timestamp to prioritize outreach. Target a first chat within 30 minutes. Reconcile webhook gaps against the open feed. The pilot currently relies on a staffed inbox and manual sharing of the chat link.
+1. Use the failed-attempt timestamp to prioritize outreach. Target a first chat within 30 minutes. Reconcile webhook gaps against the open feed. Server intake opens the web chat automatically. Sharing the private link still needs a channel partner or the desk.
 2. Ask in English, Hindi, Hinglish or Tamil. Offer a morning, afternoon or evening slot through day three in India, excluding Sundays. For incomplete addresses collect house and street, landmark and six digits, then verify serviceability before writing. For COD issues the TMS owns payment links.
 3. Ask for confirmation before changing a shipment, including an explicit return. Avoid financial promises. End abusive exchanges politely. Suppress STOP immediately and alert the desk if the TMS write fails. Send one reminder for silence and hand off.
 4. Review uncertain writes against the shipment timeline before intervention. Duplicate dispatches penalize couriers.
@@ -20,3 +20,9 @@ At 1,000 comparable shipments a seven-point reduction would avoid 70 returns, wo
 ## Decisions before real outreach
 
 Confirm dispatch cutoffs, channel consent and a stable customer identifier for suppression across shipments. Agree on transcript retention, webhook authentication, payment-link delivery evidence and an owner for failed opt-outs. Validate a fresh sandbox tenant before connecting a brand.
+
+## Scope and first-week controls
+
+The customer chooses a resolution, the desk handles exceptions, and the ops lead reviews outcomes. Scope covers web chat through sandbox write-back. External WhatsApp delivery, voice, refunds, payment collection and final-mile proof stay outside this pilot.
+
+In week one, reconcile attempts, contacts, actual reads where available, confirmed writes and deliveries daily. Break down time and failure rates by brand, language and reason. Review every wrong reschedule against the original request, confirmation, IST date and TMS timeline. Pause affected automation, have the desk correct dispatch with the customer, and add the failure as a regression test before resuming.
