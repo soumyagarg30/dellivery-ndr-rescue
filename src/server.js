@@ -84,20 +84,34 @@ function scheduleReminder(conversation) {
   if (!Number.isFinite(delay) || delay < 0) return;
   const timer = setTimeout(() => {
     reminderTimers.delete(conversation.id);
-    if (conversation.status !== 'active' || conversation.human_takeover || conversation.reminder_sent || suppressed(conversation.ndr)) return;
-    const copy = copyFor(conversation.language);
-    addMessage(conversation, 'agent', copy.reminder);
-    conversation.reminder_sent = true;
-    conversation.status = 'needs_ops';
-    addTimeline(conversation.awb, 'reminder.sent', { conversation_id: conversation.id });
-    save();
-    log('reminder.sent', { awb: conversation.awb });
+    dueReminders.add(conversation);
+    if (dueReminders.size === 1) setTimeout(flushReminders, 25).unref();
   }, Math.max(0, Date.parse(conversation.created_at) + delay - Date.now()));
   timer.unref();
   reminderTimers.set(conversation.id, timer);
 }
 
+// A page of shipments can become due together. Persist the group once.
+const dueReminders = new Set();
+function flushReminders() {
+  if (!dueReminders.size) return;
+  batch(() => {
+    for (const conversation of dueReminders) {
+      if (conversation.status !== 'active' || conversation.human_takeover ||
+          conversation.reminder_sent || suppressed(conversation.ndr) ||
+          conversation.messages.some(message => message.role === 'customer')) continue;
+      addMessage(conversation, 'agent', copyFor(conversation.language).reminder);
+      conversation.reminder_sent = true;
+      conversation.status = 'needs_ops';
+      addTimeline(conversation.awb, 'reminder.sent', { conversation_id: conversation.id });
+      log('reminder.sent', { awb: conversation.awb });
+    }
+    dueReminders.clear();
+  });
+}
+
 function clearReminder(conversation) {
+  dueReminders.delete(conversation);
   const timer = reminderTimers.get(conversation.id);
   if (timer) clearTimeout(timer);
   reminderTimers.delete(conversation.id);

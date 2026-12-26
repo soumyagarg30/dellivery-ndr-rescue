@@ -74,7 +74,7 @@ The v1.1 sample scored 300/300 on final action labels. The harness counts propos
 
 With evaluation enabled, POST JSON `{"awb":"…","tms_api_key":"…"}` to `/api/eval/conversations`, then POST `{"text":"…"}` to `/api/eval/conversations/{conversation_id}/messages`. These routes bypass ops authentication and can write to the supplied tenant.
 
-Optional `node scripts/sandbox.js` creates a disposable tenant and checks two pages, a lookup and a repeated opt-out with one idempotency key. Tenant creation returned HTTP 500 during verification. Live writes remain unverified.
+Optional `node scripts/sandbox.js` creates a disposable tenant and checks two pages, a lookup and a repeated opt-out with one idempotency key.
 
 ## Deployment and scope
 
@@ -104,4 +104,8 @@ Open http://127.0.0.1:3196/chat.html to type a new message. Qwen interprets ambi
 
 ## Official sandbox
 
-Run `node scripts/tenant.cjs` once to request a dedicated key. If successful, it writes a private ignored file under data. For a server with this key use `DATA_DIR=data/official PORT=3198 OLLAMA_MODEL=qwen2.5:7b node --env-file=data/sandbox.env src/server.js`. Keep the tenant separate from practice sessions. No official key was issued during the latest check. The sandbox returned HTTP 500.
+Run `node scripts/tenant.cjs` once to request a dedicated key. If successful, it writes a private ignored file under data. For a server with this key use `DATA_DIR=data/official PORT=3198 OLLAMA_MODEL=qwen2.5:7b node --env-file=data/sandbox.env src/server.js`. Keep the tenant separate from practice sessions. Open http://127.0.0.1:3198, select an open shipment and click **Customer chat ↗**. Confirmations change this sandbox tenant.
+
+On 26 December 2026 the hosted evaluation routes passed five official sandbox checks. Two pages yielded 100 distinct shipments. The TMS recorded one event each for a reschedule, address correction, payment link, return and opt-out. Repeated confirmations produced no duplicate events. A payment link does not establish payment. Lost acknowledgements were tested separately with the local simulator.
+
+To repeat with a fresh disposable tenant, stop other polling on that key and run `node --env-file=data/sandbox.env scripts/check-official-host.cjs`. This sends the disposable key to the hosted Render evaluation service and modifies five sandbox shipments. Never use a production key.
