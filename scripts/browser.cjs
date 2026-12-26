@@ -81,6 +81,10 @@ async function run() {
     assert.match(await page.locator('#receipt').textContent(),/600020/);
     await page.route('**/api/*',route=>route.fulfill({status:401,json:{error:'Operations access is required'}}));
     await page.goto('http://127.0.0.1:3291/');
+    await page.getByText('Locked',{exact:true}).waitFor();
+    assert.equal(await page.locator('#status-filter').isDisabled(),true);
+    await page.locator('#status-filter').dispatchEvent('change');
+    await page.getByText('Sign in to view shipments and manage delivery issues.').waitFor();
     await click('Sign in');
     await page.locator('#ops-key').waitFor();
     assert.equal(await page.locator('#tms-key').isVisible(),false);

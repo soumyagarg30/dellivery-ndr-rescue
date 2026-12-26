@@ -23,7 +23,12 @@ async function run(){
     browser=await chromium.launch({channel:'chrome',headless:true});
     const desk=await browser.newPage();
     desk.setDefaultTimeout(12000);
+    await desk.route('**/api/ndr',route=>route.fulfill({json:{events:[],source:'tms',feed:{running:true}}}),{times:1});
     await desk.goto(base);
+    await desk.getByText('Loading the first shipments.',{exact:false}).waitFor();
+    assert.equal(await desk.locator('#status-filter').isDisabled(),true);
+    await desk.locator('#status-filter').selectOption('all');
+    assert.equal(await desk.locator('[data-awb]').count(),2);
     await desk.locator('[data-awb="TEST-2"]').click();
     await desk.locator('#settings-button').click();
     await desk.getByText('Pilot simulator',{exact:true}).waitFor();

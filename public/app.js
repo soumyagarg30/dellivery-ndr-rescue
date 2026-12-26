@@ -68,7 +68,16 @@ function preview(row) {
   };
 }
 
+let queueReady = false;
+let syncRetry;
+function queueState(ready, label = '') {
+  queueReady = ready;
+  for (const control of document.querySelectorAll('#search,#reason-filter,#status-filter')) control.disabled = !ready;
+  if (!ready) $('#queue-count').textContent = label;
+}
+queueState(false,'Loading…');
 function renderQueue() {
+  if (!queueReady || loginRequired) return;
   const query = $('#search').value.trim().toLowerCase();
   const reason = $('#reason-filter').value;
   const status = $('#status-filter').value;
@@ -162,7 +171,16 @@ async function refresh() {
     $('#connection-label').textContent = 'Local simulator';
     $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
   }
-  if (source === 'pilot' && !events.length && ndrData.feed?.running) setTimeout(()=>refresh().catch(()=>{}),1500);
+  clearTimeout(syncRetry);
+  queueState(events.length > 0);
+  if (!events.length) {
+    const syncing = ndrData.feed?.running;
+    const failed = ndrData.feed?.failed;
+    $('#queue-count').textContent = syncing ? 'Syncing…' : failed ? 'Retrying…' : '0 shipments';
+    $('#ndr-list').textContent = syncing ? 'Loading the first shipments. This list updates automatically.' :
+      failed ? 'Shipment sync failed. The server will retry automatically.' : 'No shipments in this feed. Refresh to check for new deliveries.';
+    if (syncing || failed) syncRetry = setTimeout(reloadQueue, syncing ? 1800 : 10000);
+  }
   $('#source-label').textContent += metrics.model ? ' · Model configured: ' + metrics.model : ' · Local rules only';
   $('#metric-contacted').textContent = metrics.contacted;
   $('#metric-resolved').textContent = metrics.resolved;
@@ -188,7 +206,7 @@ $('#ndr-list').addEventListener('click', async (event) => {
 $('#search').addEventListener('input', renderQueue);
 $('#reason-filter').addEventListener('change', renderQueue);
 $('#status-filter').addEventListener('change', renderQueue);
-$('#refresh-button').onclick = () => refresh().catch((error) => alert(error.message));
+$('#refresh-button').onclick = reloadQueue;
 $('#dismiss-settings').onclick = $('.dialog-close').onclick = () => $('#settings-dialog').close();
 $('#settings-button').onclick = () => {
   const custom = !loginRequired && source !== 'pilot' && (source === 'demo' || !!tmsKey);
@@ -219,17 +237,26 @@ $('#settings-form').onsubmit = (event) => {
   $('#settings-dialog').close();
   location.reload();
 };
-refresh().catch((error) => {
+async function reloadQueue() {
+  try { await refresh(); } catch (error) { showQueueError(error); }
+}
+function showQueueError(error) {
   if (loginRequired) {
+    queueState(false,'Locked');
     $('#connection-label').textContent = 'Operator access';
+    panel.innerHTML = '<div class="empty"><h2>Operator sign in</h2><p>Use your ops password to view this inbox.</p><button class="primary" id="unlock">Sign in to the inbox</button></div>';
+    $('#unlock').onclick = () => $('#settings-button').click();
     $('#settings-button').textContent = 'Sign in';
     $('#ndr-list').innerHTML = '<div class="empty"><p>Sign in to view shipments and manage delivery issues.</p><a href="/chat.html">Open customer chat</a></div>';
     return;
   }
   $('#connection-label').textContent = 'Connection issue';
+  if (queueReady) return;
+  queueState(false,'Offline');
   $('#ndr-list').innerHTML = `<div class="empty"><p>${escapeText(error.message)}<br><br>Check the TMS key or ops access password in connection settings.</p></div>`;
-});
-setInterval(() => refresh().catch(() => {}), 60000);
+}
+reloadQueue();
+setInterval(reloadQueue, 60000);
 
 $('#try-chat').onclick = () => {
   if (source !== 'pilot') return location.assign('/chat.html');
