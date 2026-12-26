@@ -55,3 +55,19 @@ test('structured inference uses safe conversational context and refuses confirma
   assert.equal(invalid,null);
   assert.equal(applySuggestion(result,'STOP',c,send('STOP')).type,'stop');
 });
+test('no-key classifier resolves indirect availability, abstains on conflicts, and cannot write',async()=>{
+  const {c,send}=chat();
+  send('tomorrow');
+  for (const [text,slot] of [['once my shift ends around sunset','evening'],['just before my commute after breakfast','morning']]){
+    const original=classify(text,c);
+    const result=await interpret(text,c,{});
+    assert.equal(result.slot,slot);
+    const next=applySuggestion(result,text,c,original);
+    assert.equal(next.type,'propose');
+    assert.equal(next.payload.slot,slot);
+    c.slotDraft={date:next.payload.date};
+  }
+  assert.equal(await interpret('not after breakfast',c,{}),null);
+  assert.equal(await interpret('after breakfast or before dinner',c,{}),null);
+  assert.equal((await interpret('could someone from your team talk to me',c,{})).intent,'handoff');
+});

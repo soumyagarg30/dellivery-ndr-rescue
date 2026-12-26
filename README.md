@@ -4,6 +4,14 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 [Discovery](docs/discovery.md) · [Architecture](ARCHITECTURE.md) · [Deploy with Render](https://render.com/deploy?repo=https://github.com/soumyagarg30/dellivery-ndr-rescue)
 
+## Hosted pilot
+
+[Customer chat](https://dellivery-ndr-rescue-h81r.onrender.com/chat.html) · [Protected operations desk](https://dellivery-ndr-rescue-h81r.onrender.com/) · [Health](https://dellivery-ndr-rescue-h81r.onrender.com/health)
+
+The Render sandbox uses fictional test shipments and a lightweight nearest-neighbour intent classifier with local rules. It can infer a time from phrases such as “after breakfast” after a day has been chosen. Ambiguous changes need a separate confirmation. The free server has no Qwen process or paid model key. Free instances may take a minute to wake and lose local data on restart. Only use fictional details. The generated OPS_PASSWORD is in the service environment on Render. Use Settings in the desk to sign in.
+
+PUBLIC_DEMO=true lets anyone create a synthetic chat only if the server has no TMS key. EVAL_ENABLED=true enables both grading hooks. EVAL_AI defaults to false, leaving rules and the built-in classifier available without paid requests. Use `node scripts/public-check.cjs` to run a small hosted smoke test with fictional data. It creates two demo conversations and verifies the API and operator access checks.
+
 ## [Try the chat in your browser](https://soumyagarg30.github.io/dellivery-ndr-rescue/)
 
 Type your own message or pick a delivery window. Choose **New chat** to reset. This public practice page runs the local rules entirely in your browser. It cannot contact a courier, a human operator or the TMS. Use fictional details. Run `node scripts/build-chat.cjs` to open `dist/index.html` offline.
@@ -76,7 +84,7 @@ English, Hindi, Hinglish and Tamil rules cover scheduling, addresses, prepaid re
 
 ## AI usage log
 
-Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, regression tests, documentation and deployment configuration. Verification used synthetic pilot examples and local HTTP fixtures. Deterministic rules own all writes. The optional OpenAI Responses classifier receives allowlisted words and bounded context for ambiguous messages. It cannot write, confirm or generate customer-visible text. Number-bearing messages, address drafts, pending confirmations and evaluation turns skip it. Only stubbed responses have been tested. No model key is bundled.
+Codex assisted with implementation, Tamil parsing diagnosis, server safeguards, regression tests, documentation and deployment configuration. Verification used synthetic pilot examples and local HTTP fixtures. Deterministic rules own all writes. The optional OpenAI Responses classifier receives allowlisted words and bounded context for ambiguous messages. It cannot write, confirm or generate customer-visible text. Number-bearing messages, address drafts, address approvals and safety actions bypass external inference. Evaluation skips external inference by default. Only stubbed responses have been tested. No model key is bundled.
 
 ## Chatbot walkthrough
 
@@ -92,7 +100,7 @@ With Ollama serving an installed qwen2.5:7b on loopback, run the following from 
 unzip -p /path/to/pilot.zip ndr_events.jsonl | OLLAMA_MODEL=qwen2.5:7b PILOT_PORT=3196 PILOT_DIR=data/qwen-pilot node scripts/local-pilot.cjs -
 ```
 
-Open http://127.0.0.1:3196/chat.html to type a new message. The model writes follow-up questions from a bounded task and language. The model label appears only on a successful generation. The local rules interpret delivery details, confirm changes and handle safety. The model receives no transcript or shipment identifiers. Unavailable models and rejected outputs fall back to local copy. The pilot runs a simulated shipping service. Run `node scripts/check-chat.cjs` against this local instance to check a correction and simulated write. This resolves one previously untouched English missed delivery in the local simulator. Use a separate PILOT_DIR for verification. GitHub Pages remains an independent browser-only practice page.
+Open http://127.0.0.1:3196/chat.html to type a new message. Qwen interprets ambiguous messages using allowlisted vocabulary, up to three prior customer turns reduced to keywords, and the day/time fields already collected. It also writes follow-up questions from a bounded task and language. The model label appears only on a successful generation. The local rules interpret delivery details, confirm changes and handle safety. The model receives no raw transcript or shipment identifiers. Unavailable models and rejected outputs fall back to local copy. The pilot runs a simulated shipping service. Run `node scripts/check-chat.cjs` against this local instance to check a correction and simulated write. This resolves one previously untouched English missed delivery in the local simulator. Use a separate PILOT_DIR for verification. GitHub Pages remains an independent browser-only practice page.
 
 ## Official sandbox
 

@@ -22,7 +22,7 @@ function costPerChange(conversations,timelines,count,env=process.env) {
   for (const c of conversations) {
     total+=c.messages.filter(m=>m.role!=='customer').length*Number(env.CHANNEL_COST_INR);
     for (const event of timelines[c.awb] || []) {
-      if(event.type!=='model.classified') continue;
+      if(event.type!=='model.classified' || (!event.inputTokens && !event.outputTokens)) continue;
       if (!env.INPUT_INR_PER_MILLION || !env.OUTPUT_INR_PER_MILLION) return null;
       total+=(event.inputTokens*Number(env.INPUT_INR_PER_MILLION)+event.outputTokens*Number(env.OUTPUT_INR_PER_MILLION))/1e6;
     }

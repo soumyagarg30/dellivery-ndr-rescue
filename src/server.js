@@ -261,7 +261,7 @@ async function handleTurn(conversation, text) {
   if (suppressed(conversation.ndr)) return [];
   let decision = classify(text, conversation);
   const canInfer = !conversation.human_takeover && !decision.offTopic &&
-    ['redirect','ask_slot'].includes(decision.type) && (!conversation.eval_mode || process.env.EVAL_AI==='true');
+    (decision.type==='redirect' || (decision.type==='ask_slot' && text.split(/\s+/).length>2));
   if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
   const language = detectLanguage(text, conversation.language);
   conversation.language = language;
@@ -270,7 +270,7 @@ async function handleTurn(conversation, text) {
   let interpretation;
   clearReminder(conversation);
   if (canInfer) {
-    interpretation = await interpret(text,conversation);
+    interpretation = await interpret(text,conversation,conversation.eval_mode && process.env.EVAL_AI!=='true' ? {} : process.env);
     if (suppressed(conversation.ndr)) return [];
     if (interpretation && !conversation.human_takeover) {
       decision = applySuggestion(interpretation,text,conversation,decision);
@@ -299,7 +299,7 @@ async function handleTurn(conversation, text) {
     decision = {type:'handoff'};
   }
   let reply;
-  conversation.last_model = interpretation?.model || null;
+  conversation.last_model = interpretation?.intent && interpretation.intent!=='unknown' ? interpretation.model : null;
   try {
     switch (decision.type) {
       case 'clarify':
@@ -389,7 +389,7 @@ async function handleTurn(conversation, text) {
     reply = copy.error;
   }
   if (suppressed(conversation.ndr)) return [];
-  if (local.model && reply && !conversation.eval_mode && !conversation.human_takeover &&
+  if (local.model && !interpretation && reply && !conversation.eval_mode && !conversation.human_takeover &&
       (decision.type !== 'propose' || conversation.pendingAction === 'reattempt')) {
     const generated = await local.question(text,conversation,decision);
     if (suppressed(conversation.ndr) || conversation.human_takeover) return [];
@@ -420,7 +420,7 @@ async function serve(req, res) {
   if (process.env.NODE_ENV === 'production' && !process.env.OPS_PASSWORD) {
     return json(res, 503, { error: 'Configure OPS_PASSWORD before exposing the operations console' });
   }
-  if (req.method === 'GET' && pathname === '/health') return json(res, 200, { ok: true });
+  if (req.method === 'GET' && pathname === '/health') return json(res, 200, { ok: true, version:process.env.RENDER_GIT_COMMIT?.slice(0,7) });
   if (req.method === 'GET' && pathname === '/api/metrics') {
     const conversations = deskChats();
       const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
