@@ -14,7 +14,7 @@ The Render sandbox uses fictional test shipments and a lightweight nearest-neigh
 
 The demo keeps up to 80 messages from the most recent fictional chat in session storage for this tab. If the server loses that chat, reopening the same URL in that tab displays a read-only copy. Closing the tab or starting another demo can remove it. Sandbox and pilot conversations are excluded. This does not preserve server-side actions or opt-outs across a free hosting restart.
 
-PUBLIC_DEMO=true lets anyone create a synthetic chat only if the server has no TMS key. EVAL_ENABLED=true enables both grading hooks. EVAL_AI defaults to false, leaving rules and the built-in classifier available without paid requests. Use `node scripts/public-check.cjs` to run a small hosted smoke test with fictional data. It creates several demo conversations and verifies the API and operator access checks.
+PUBLIC_DEMO=true lets anyone create a synthetic chat. With TMS_API_KEY configured, automatic intake populates the protected inbox from the official sandbox. Public demos have no TMS credentials and are excluded from that inbox and its metrics. Evaluation sessions use their own supplied key. EVAL_ENABLED=true enables both grading hooks. EVAL_AI defaults to false, leaving rules and the built-in classifier available without paid requests. Use `node scripts/public-check.cjs` to run a small hosted smoke test with fictional data. It creates several demo conversations and verifies the API and operator access checks.
 
 ## [Try the chat in your browser](https://soumyagarg30.github.io/dellivery-ndr-rescue/)
 

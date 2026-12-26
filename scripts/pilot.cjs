@@ -32,10 +32,19 @@ async function run(){
   await once(mock,'listening');
   const app = spawn(process.execPath,['src/server.js'],{env:{...process.env,PORT:'3292',HOST:'127.0.0.1',DATA_DIR:dir,
     NODE_ENV:'production',TMS_API_KEY:'fixture',TMS_BASE_URL:'http://127.0.0.1:'+mock.address().port,
-    AUTO_INGEST:'true',WEBHOOK_SECRET:'test',OPS_PASSWORD:'test',OPENAI_API_KEY:''},stdio:['ignore','pipe','inherit']});
+    AUTO_INGEST:'true',PUBLIC_DEMO:'true',WEBHOOK_SECRET:'test',OPS_PASSWORD:'test',OPENAI_API_KEY:''},stdio:['ignore','pipe','inherit']});
   try {
     await once(app.stdout,'data');
     for (let n=0;n<80 && !(await api('ndr')).feed.last_success;n++) await wait(100);
+    assert.equal((await api('ndr')).events.length,2);
+    const demo = await fetch('http://127.0.0.1:3292/api/demo/chat',{method:'POST'});
+    assert.equal(demo.status,200);
+    const path='chat/'+(await demo.json()).conversation_id;
+    assert.equal((await api(path)).conversation.demo,true);
+    await api(path+'/messages',{text:'tomorrow morning'});
+    await api(path+'/messages',{text:'yes'});
+    assert.equal((await api(path)).conversation.outcome,'reattempt');
+    assert.equal(writes.size,0);
     assert.equal((await api('ndr')).events.length,2);
     for(let n=0;n<2;n++) await api('webhooks/tms',event('C','1234567890'));
     const {conversations} = await api('conversations');

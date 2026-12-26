@@ -129,7 +129,8 @@ function suppressed(ndr) {
 const pilotIds = process.env.LOCAL_PILOT === 'true'
   ? new Set(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR,'pilot-ids.json'),'utf8'))) : null;
 function deskChats() {
-  return [...byAwb.values()].filter(c => !pilotIds || pilotIds.has(c.awb));
+  return [...byAwb.values()].filter(c => !c.eval_mode && (!automated || c.key_source === 'server') &&
+    (!pilotIds || pilotIds.has(c.awb)));
 }
 const automated = Boolean(process.env.TMS_API_KEY) && process.env.AUTO_INGEST !== 'false';
 const feed = {running:false, last_success:null, failed:false};
@@ -435,7 +436,7 @@ async function serve(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
   const isEvalRoute = pathname.startsWith('/api/eval/');
-  const publicDemo = process.env.PUBLIC_DEMO === 'true' && !process.env.TMS_API_KEY && !pilotIds &&
+  const publicDemo = process.env.PUBLIC_DEMO === 'true' && !pilotIds &&
     pathname === '/api/demo/chat' && req.method === 'POST';
   const isWebhook = pathname === '/api/webhooks/tms';
   const isCustomerChat = pathname.startsWith('/api/chat/');
@@ -471,8 +472,8 @@ async function serve(req, res) {
           language:c.language,reason:c.ndr.reason_code,started:c.messages.some(m=>m.role==='customer')}));
       return json(res,200,{shipments,total:pilotIds.size});
     }
-    if (clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
-    if (publicDemo && byAwb.size >= 1000) return json(res,429,{error:'Demo capacity reached'});
+    if (!publicDemo && clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
+    if (publicDemo && [...byAwb.values()].filter(c=>c.key_source==='demo').length >= 1000) return json(res,429,{error:'Demo capacity reached'});
     const request = await readBody(req);
     const template = DEMO_NDRS.find(row=>row.reason_code===request?.reason) || DEMO_NDRS[0];
     const preferred_language = ['en','hi','hinglish','ta'].includes(request?.language) ? request.language : 'en';
