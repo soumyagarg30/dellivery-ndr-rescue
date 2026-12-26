@@ -25,6 +25,10 @@ async function run(){
     desk.setDefaultTimeout(12000);
     await desk.goto(base);
     await desk.locator('[data-awb="TEST-2"]').click();
+    await desk.locator('#settings-button').click();
+    await desk.getByText('Pilot simulator',{exact:true}).waitFor();
+    assert.equal(await desk.locator('#settings-dialog input:visible').count(),0);
+    await desk.locator('#dismiss-settings').click();
     const [chat]=await Promise.all([desk.context().waitForEvent('page'),desk.locator('#try-chat').click()]);
     chat.setDefaultTimeout(12000);
     await chat.locator('#shipment-id').filter({hasText:'TEST-2'}).waitFor();

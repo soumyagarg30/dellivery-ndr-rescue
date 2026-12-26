@@ -6,6 +6,7 @@ let conversations = [];
 let selectedNdr = null;
 let activeConversation = null;
 let source = 'sandbox';
+let loginRequired = false;
 
 function authHeaders(extra = {}) {
   return { ...extra, ...(tmsKey ? { 'x-tms-api-key': tmsKey } : {}), ...(opsKey ? { 'x-ops-password': opsKey } : {}) };
@@ -14,6 +15,7 @@ function authHeaders(extra = {}) {
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: authHeaders(options.headers || {}) });
   const data = await response.json();
+  if (response.status === 401 && data.error === 'Operations access is required') loginRequired = true;
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data;
 }
@@ -150,6 +152,8 @@ async function refresh() {
   events = ndrData.events || [];
   $('#try-chat').hidden = !['demo','pilot'].includes(ndrData.source);
   source = ndrData.source;
+  loginRequired = false;
+  $('#settings-button').textContent = 'Settings';
   conversations = conversationData.conversations || [];
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
   $('#connection-label').textContent = source === 'demo' ? 'Demo mode' : ndrData.feed?.failed ? 'Sync failed · retrying' : ndrData.feed?.running ? 'Syncing shipments…' : 'TMS connected';
@@ -185,21 +189,43 @@ $('#search').addEventListener('input', renderQueue);
 $('#reason-filter').addEventListener('change', renderQueue);
 $('#status-filter').addEventListener('change', renderQueue);
 $('#refresh-button').onclick = () => refresh().catch((error) => alert(error.message));
+$('#dismiss-settings').onclick = $('.dialog-close').onclick = () => $('#settings-dialog').close();
 $('#settings-button').onclick = () => {
+  const custom = !loginRequired && source !== 'pilot' && (source === 'demo' || !!tmsKey);
+  $('#settings-title').textContent = loginRequired ? 'Operator sign in' :
+    source === 'pilot' ? 'Pilot simulator' : source === 'demo' ? 'Demo shipments' : 'Shipment source';
+  $('#settings-info').textContent = loginRequired ? 'Enter the operator password to open the inbox. Customers can use the chat without signing in.' :
+    source === 'pilot' ? 'You’re using the supplied pilot events. Changes are simulated. No setup is needed.' :
+    source === 'demo' ? 'You can try customer chat with fictional orders. No setup is needed.' :
+    tmsKey ? 'This tab uses your sandbox key.' :
+    source === 'tms' ? 'The server connects to the official shipment sandbox. Select a shipment and open Customer chat to try it. Confirmed changes update the sandbox.' :
+    'Waiting for shipment information. Close this panel and refresh the inbox.';
+  $('#ops-login').hidden = !loginRequired;
+  $('#sandbox-settings').hidden = !custom;
+  $('#sandbox-settings').open = custom && !!tmsKey;
+  $('#save-settings').hidden = !loginRequired && !$('#sandbox-settings').open;
+  $('#sandbox-settings').ontoggle = () => { $('#save-settings').hidden = !loginRequired && !$('#sandbox-settings').open; };
+  $('#save-settings').textContent = loginRequired ? 'Sign in' : 'Save';
   $('#tms-key').value = tmsKey;
-  $('#ops-key').value = opsKey;
+  $('#ops-key').value = '';
   $('#settings-dialog').showModal();
+  if (loginRequired) $('#ops-key').focus();
 };
 $('#settings-form').onsubmit = (event) => {
   if (event.submitter?.id !== 'save-settings') return;
   event.preventDefault();
-  sessionStorage.setItem('tms_key', $('#tms-key').value.trim());
-  sessionStorage.setItem('ops_key', $('#ops-key').value);
-  opsKey = $('#ops-key').value;
+  if (loginRequired) sessionStorage.setItem('ops_key', $('#ops-key').value);
+  else sessionStorage.setItem('tms_key', $('#tms-key').value.trim());
   $('#settings-dialog').close();
   location.reload();
 };
 refresh().catch((error) => {
+  if (loginRequired) {
+    $('#connection-label').textContent = 'Operator access';
+    $('#settings-button').textContent = 'Sign in';
+    $('#ndr-list').innerHTML = '<div class="empty"><p>Sign in to view shipments and manage delivery issues.</p><a href="/chat.html">Open customer chat</a></div>';
+    return;
+  }
   $('#connection-label').textContent = 'Connection issue';
   $('#ndr-list').innerHTML = `<div class="empty"><p>${escapeText(error.message)}<br><br>Check the TMS key or ops access password in connection settings.</p></div>`;
 });

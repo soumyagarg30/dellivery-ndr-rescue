@@ -79,6 +79,11 @@ async function run() {
     await type('yes');
     await page.locator('#receipt').waitFor();
     assert.match(await page.locator('#receipt').textContent(),/600020/);
+    await page.route('**/api/*',route=>route.fulfill({status:401,json:{error:'Operations access is required'}}));
+    await page.goto('http://127.0.0.1:3291/');
+    await click('Sign in');
+    await page.locator('#ops-key').waitFor();
+    assert.equal(await page.locator('#tms-key').isVisible(),false);
     assert.deepEqual(errors,[]);
   } finally {
     app.kill();

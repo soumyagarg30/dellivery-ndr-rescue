@@ -56,12 +56,16 @@
   </main>
   <dialog id="settings-dialog">
     <form method="dialog" id="settings-form">
-      <button class="dialog-close" aria-label="Close">×</button>
-      <div class="eyebrow">CONNECTION SETTINGS</div><h2>Connect your TMS</h2>
-      <p>Use your sandbox key to load live NDRs. Your key is held in this tab and sent to the app server for TMS requests.</p>
-      <label>TMS API key<input id="tms-key" type="password" autocomplete="off" placeholder="Paste sandbox key"></label>
-      <label>Ops access password<input id="ops-key" type="password" autocomplete="off" placeholder="If configured by your admin"></label>
-      <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="save-settings" value="default" class="primary">Save & connect</button></div>
+      <button type="button" class="dialog-close" aria-label="Close">×</button>
+      <h2 id="settings-title">Shipment source</h2>
+      <p id="settings-info"></p>
+      <label id="ops-login" hidden>Ops access password<input id="ops-key" type="password" autocomplete="current-password"></label>
+      <details id="sandbox-settings" hidden>
+        <summary>Use your own sandbox key</summary>
+        <p>Optional. The key stays in this tab and goes to the server for shipment requests. Clear it to reset the connection.</p>
+        <label>TMS sandbox key<input id="tms-key" type="password" autocomplete="off"></label>
+      </details>
+      <div class="dialog-actions"><button type="button" id="dismiss-settings" class="secondary">Close</button><button id="save-settings" value="default" class="primary">Save</button></div>
     </form>
   </dialog>
   <script src="/app.js" defer></script>
