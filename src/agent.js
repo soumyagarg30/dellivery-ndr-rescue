@@ -3,26 +3,26 @@ const crypto = require('node:crypto');
 const COPY = {
   en: {
     greeting: {
-      CUSTOMER_NOT_REACHABLE: 'We could not deliver your order. What day (today to 3 days from now) and time works: morning, afternoon, or evening?',
-      ADDRESS_ISSUE: 'We could not complete delivery because of an address issue. Please send your house/street address, a nearby landmark, and your 6-digit pincode.',
-      COD_NOT_READY: 'Cash on delivery could not be completed. Would you prefer to pay online, or choose another delivery slot?',
+      CUSTOMER_NOT_REACHABLE: 'Sorry we missed you. When would you like us to come back?',
+      ADDRESS_ISSUE: 'Our driver couldn’t find the address. Could you send your house number, street, a nearby landmark and your six-digit PIN code?',
+      COD_NOT_READY: 'Would you like to pay online, or keep cash on delivery and pick another time?',
       CUSTOMER_REFUSED: 'The delivery was not accepted. Would you like us to arrange another attempt, or return the shipment?',
       FUTURE_DELIVERY_REQUESTED: 'We can arrange another attempt within the next 3 days. Which day and time works: morning, afternoon, or evening?'
     },
     askSlot: 'Please choose a day within the next 3 days and a morning, afternoon, or evening slot.',
     askAddress: 'Please share the full house/street address, a nearby landmark, and the 6-digit pincode.',
-    confirm: (summary) => `Please confirm: ${summary}. Reply YES to confirm or send a correction.`,
-    saved: (summary) => `Confirmed. ${summary} has been updated for your shipment.`,
+    confirm: (summary) => `Does this look right?\n\n${summary}`,
+    saved: (summary) => `You’re all set. We’ve saved your choice.\n\n${summary}`,
     unavailable: 'That pincode is not serviceable. Please check it or share a different serviceable pincode.',
     noPromise: 'I cannot promise a discount or refund. I can help arrange a delivery attempt or return the shipment.',
     refused: 'Understood. We will arrange the return as requested.',
     abuse: 'I understand you are frustrated. I will leave this with our operations team. Take care.',
-    redirect: 'I can help with this delivery. Would you like another delivery attempt, an address update, or online payment?',
+    redirect: 'Would you like to pick another time or correct the address?',
     optOut: 'You have been opted out and will not receive further messages.',
     error: 'I could not update the shipment just now. I have flagged this for our operations team.',
     reminder: 'Just checking in about your delivery. Reply with a suitable delivery slot, address update, or online payment preference. This is our only reminder.',
     prepaid: 'Online payment has been requested. The payment link will be sent by the carrier system.',
-    takeover: 'Our operations team will take over this conversation.'
+    takeover: 'I’ve asked the delivery team to join. You can leave them a message here.'
   },
   hi: {
     greeting: {

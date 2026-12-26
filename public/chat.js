@@ -10,7 +10,7 @@ const statusLine = document.querySelector('#customer-status');
 
 const replies = document.querySelector('#replies');
 const prompts = {
-  en: ['Yes','Change','Talk to a person','Pay online','Address update','Tomorrow morning','Tomorrow evening','Write a message…','Send','Conversation closed','Support team'],
+  en: ['Yes','Change','Talk to a person','Pay online','Update address','Tomorrow morning','Tomorrow evening','Write a message…','Send','Conversation closed','Support team'],
   hi: ['हाँ','बदलें','एजेंट से बात करें','ऑनलाइन भुगतान','पता बदलें','कल सुबह','कल शाम','संदेश लिखें…','भेजें','बातचीत समाप्त','सहायता टीम'],
   hinglish: ['Haan','Change','Agent se baat','Online payment','Pata badalna hai','Kal subah','Kal shaam','Message likhein…','Bhejein','Chat band hai','Support team'],
   ta: ['ஆம்','மாற்றவும்','உதவியாளரிடம் பேச வேண்டும்','ஆன்லைனில் பணம் செலுத்த','முகவரி மாற்றம்','நாளை காலை','நாளை மாலை','செய்தி எழுதுங்கள்…','அனுப்பு','உரையாடல் முடிந்தது','உதவிக் குழு']
@@ -26,20 +26,53 @@ function showChoices(closed) {
   form.hidden = closed;
   replies.replaceChildren();
   if (closed || conversation.human) return;
-  const choices = conversation.pending ? [0,1] : [5,6,4];
+  const choices = conversation.pending ? [0,1] : [4];
+  if (!conversation.pending) {
+    const calendar = document.createElement('div');
+    calendar.className = 'calendar';
+    const times = document.createElement('div');
+    times.className = 'times';
+    replies.append(calendar,times);
+    const locale = {hi:'hi-IN', ta:'ta-IN'}[conversation.language] || 'en-IN';
+    const dateLabel = new Intl.DateTimeFormat(locale,{weekday:'short',day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+    const currentHour = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit'}).format(new Date()));
+    for (const day of conversation.days) {
+      const date = new Date(day.date + 'T12:00:00+05:30');
+      const today = dateLabel.format(date) === dateLabel.format(new Date());
+      const options = day.options.filter((_,i) => !today || currentHour < [12,17,21][i]);
+      if (!options.length) continue;
+      const tab = document.createElement('button');
+      tab.textContent = dateLabel.format(date);
+      tab.onclick = () => {
+        for (const sibling of calendar.children) sibling.setAttribute('aria-pressed', String(tab === sibling));
+        times.replaceChildren();
+        for (const option of options) {
+          const button = document.createElement('button');
+          button.textContent = option.split(', ')[1];
+          button.onclick = () => sendChoice(option);
+          times.append(button);
+        }
+      };
+      calendar.append(tab);
+      if (calendar.children.length === 1) tab.click();
+    }
+  }
   if (!conversation.pending && conversation.reason === 'COD_NOT_READY') choices.unshift(3);
   for (const index of [...choices,2]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = labels[index];
-    button.onclick = () => {
-      if (sending || input.disabled) return;
-      if (input.value.trim()) { input.focus(); return; }
-      input.value = labels[index];
-      form.requestSubmit();
-    };
+    button.className = index === 2 ? 'help' : index === 0 ? 'confirm' : '';
+    button.onclick = () => sendChoice(labels[index]);
     replies.append(button);
   }
+}
+
+function sendChoice(text) {
+  if (sending || input.disabled) return;
+  if (input.value.trim()) { input.focus(); return; }
+  input.value = text;
+  form.requestSubmit();
 }
 
 function escapeText(value = '') {
@@ -49,7 +82,8 @@ function escapeText(value = '') {
 }
 
 function render() {
-  body.innerHTML = (conversation.messages || []).map((message) => {
+  const heading = {hi:'आपकी डिलीवरी',ta:'உங்கள் டெலிவரி',hinglish:'Aapki delivery'}[conversation.language] || 'Your delivery';
+  body.innerHTML = `<div class="intro"><img src="/van.svg" alt="" width="166" height="69"><h1>${heading}</h1></div>` + (conversation.messages || []).map((message) => {
     const role = message.role === 'customer' ? 'customer' : message.role === 'human' ? 'human' : 'agent';
     return `<div class="bubble ${role}">${escapeText(message.text)}<time>${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time></div>`;
   }).join('');

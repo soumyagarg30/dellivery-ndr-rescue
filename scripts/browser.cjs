@@ -16,9 +16,11 @@ async function run() {
     const click = name=>page.getByRole('button',{name,exact:true}).click();
     await page.goto('http://127.0.0.1:3291/');
     await click('Try chatbot ↗');
-    await click('Tomorrow morning');
+    await page.locator('.calendar button').last().click();
+    await click('morning');
     await click('Change');
-    await click('Tomorrow evening');
+    await page.locator('.calendar button').last().click();
+    await click('evening');
     await click('Yes');
     await page.getByText('Conversation closed',{exact:true}).waitFor();
     await page.goto('http://127.0.0.1:3291/');

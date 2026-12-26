@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { TmsClient, TmsError } = require('./tms');
-const { actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
+const { effectiveDayOffset, localDate, formatSlot, actionKey, classify, copyFor, detectLanguage, positive } = require('./agent');
 const { state, save, addTimeline } = require('./store');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -345,6 +345,9 @@ async function serve(req, res) {
     const conversation = findConversation(customerChat[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
     return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || state.optOuts[conversation.awb]),
+      days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
+        date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
+      })),
       pending: Boolean(conversation.pendingAction), human: conversation.human_takeover,
       reason: conversation.ndr.reason_code, demo: conversation.key_source === 'demo', messages: conversation.messages } });
   }
