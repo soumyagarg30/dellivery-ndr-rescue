@@ -10,7 +10,7 @@ async function run(){
   let browser;
   try{
     await once(app.stdout,'data');
-    browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+    browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture='+require('node:path').resolve('tests/fixtures/delivery.wav')+'%noloop']});
     const page=await browser.newPage();
     page.on('pageerror',e=>console.error(e.name,e.message.slice(0,150)));
     page.on('requestfailed',r=>console.error('failed',new URL(r.url()).hostname,r.failure()?.errorText));
@@ -21,18 +21,16 @@ async function run(){
     await page.goto('http://127.0.0.1:3296/chat.html');
     await page.locator('#chat-input:enabled').waitFor();
     await page.locator('#shipment-id').filter({hasText:'DEMO-'}).waitFor();
-    // Feed a known waveform through the same decoder and Whisper worker used by the recorder.
-    const transcript=await page.evaluate(async base64=>{
-      const blob=new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'audio/wav'});
-      return speechTools.transcribe(blob,'auto',()=>{},()=>true);
-    },fs.readFileSync('tests/fixtures/delivery.wav').toString('base64'));
-    console.log('Synthetic speech:',transcript);
-    assert.match(transcript,/tomorrow evening/i);
+    // Chrome supplies synthetic speech to the real microphone/MediaRecorder path.
     await page.locator('#record-note').click();
     await page.locator('#stop-note').waitFor();
-    await new Promise(resolve=>setTimeout(resolve,650));
+    await new Promise(resolve=>setTimeout(resolve,3400));
     await page.locator('#stop-note').click();
-    await page.locator('#transcript').fill(transcript);
+    await page.waitForFunction(()=>document.querySelector('#transcript').value.length>0 ||
+      /Couldn’t|No clear/.test(document.querySelector('#note-status').textContent),null,{timeout:135000});
+    const transcript=await page.locator('#transcript').inputValue();
+    console.log('Synthetic microphone transcript:',transcript,await page.locator('#note-status').textContent());
+    assert.match(transcript,/tomorrow evening/i);
     await page.locator('#use-transcript').click();
     await page.locator('.bubble.agent').filter({hasText:/evening/i}).waitFor();
     await page.getByRole('button',{name:'Yes',exact:true}).waitFor();

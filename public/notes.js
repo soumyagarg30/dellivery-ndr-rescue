@@ -91,6 +91,7 @@ function enableVoiceNotes() {
         audio.hidden=false;
         send.hidden=standalone || (conversation.demo && !conversation.pilot && !conversation.visitor);
         review.hidden=false;
+        use.textContent=conversation.human?'Send text to support':'Send transcript';
         language.value=({ta:'tamil',hi:'hindi'})[conversation.language] || 'auto';
         recognize();
       };

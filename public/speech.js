@@ -37,7 +37,7 @@ const speechTools=(()=>{
   const output=document.querySelector('#speak-reply');
   const toggle=document.querySelector('#read-aloud');
   function stop(){window.speechSynthesis?.cancel();}
-  function speak(message,language){
+  function speak(message){
     if(!message || message.role!=='agent' || !message.text || document.hidden)return;
     const synth=window.speechSynthesis;
     const lang=/[஀-௿]/u.test(message.text)?'ta':/[ऀ-ॿ]/u.test(message.text)?'hi':
@@ -56,7 +56,7 @@ const speechTools=(()=>{
     synth.speak(utterance);
   }
   if(window.speechSynthesis)window.speechSynthesis.getVoices();
-  output.onclick=()=>speak(conversation?.messages.at(-1),conversation?.language);
+  output.onclick=()=>speak(conversation?.messages.at(-1));
   toggle.onchange=()=>{if(!toggle.checked)stop();};
   window.addEventListener('pagehide',()=>{stop();cancel();});
   function update(c){
@@ -64,6 +64,6 @@ const speechTools=(()=>{
     if(c.outcome==='opt_out'||c.ringing)stop();
   }
   return {cancel,transcribe,stop,update,reply(c){
-    if(toggle.checked && !c.human && !c.ringing && c.outcome!=='opt_out')speak(c.messages.at(-1),c.language);
+    if(toggle.checked && !c.human && !c.ringing && c.outcome!=='opt_out')speak(c.messages.at(-1));
   }};
 })();
