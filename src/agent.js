@@ -104,11 +104,11 @@ const words = {
   prepaid: /\b(pay online|online payment|prepaid|payment link|online pay|upi link|upi)\b|ऑनलाइन|भुगतान|பணம் செலுத்த|ஆன்லைனில்/i,
   day3: /\bin 3 days\b|3 दिन बाद|3 நாட்களில்|3 din baad/i,
   day0: /\b(today|aaj)\b|आज|இன்று/i,
-  day1: /\b(tomorrow|kal)\b|कल|நாளை/i,
+  day1: /\b(tomorrow|kal(?:sha{1,2}m)?)\b|कल|நாளை/i,
   day2: /\b(day after tomorrow|parso|parson)\b|परसों|நாளை மறுநாள்/i,
   morning: /\b(morning|subah)\b|सुबह|காலை/i,
   afternoon: /\b(afternoon|dopahar)\b|दोपहर|மதியம்/i,
-  evening: /\b(evening|shaam)\b|शाम|மாலை/i
+  evening: /\b(evening|shaam|kal\s*sha{1,2}m)\b|शाम|மாலை/i
 };
 
 function detectLanguage(text, fallback = 'en') {

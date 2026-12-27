@@ -133,3 +133,14 @@ test('address question does not consume a new request or an unrelated answer as 
     assert.ok(!c.addressDraft?.landmark);
   }
 });
+
+test('speech variants preserve tomorrow evening for customer review', () => {
+  const chat = conversation('CUSTOMER_NOT_REACHABLE');
+  const expected = classify('tomorrow evening', chat).payload;
+  for (const phrase of ['Kalsham ko dilivery Kar Dina', 'kal sham', 'कल शाम', 'நாளை மாலை தெளி வரி செய்யுங்கள்']) {
+    const proposal = classify(phrase, chat);
+    assert.equal(proposal.type, 'propose', phrase);
+    assert.equal(proposal.payload.date, expected.date);
+    assert.equal(proposal.payload.slot, 'evening');
+  }
+});
