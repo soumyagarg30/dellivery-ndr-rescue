@@ -4,6 +4,20 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 [Discovery](docs/discovery.md) · [Architecture](ARCHITECTURE.md) · [Deploy with Render](https://render.com/deploy?repo=https://github.com/soumyagarg30/dellivery-ndr-rescue)
 
+## One-minute walkthrough
+
+1. Open the [public dashboard](https://dellivery-ndr-rescue-h81r.onrender.com/) and choose **Try this chat ↗**. No login is needed. The five visitor shipments are fictional and isolated from official TMS data.
+2. Send “tomorrow morning”, then “actually evening”. Check the date and the revised window. Only confirm after reviewing the change.
+3. Return to the inbox and open **Performance**. Refresh if needed. Expand the shipment timeline to inspect the simulated write. Select **New demo** to start again.
+
+To test ambiguity, send “tomorrow morning or evening?” before confirming. The agent should ask for one window. Try “do not return” to check that the agent does not propose a return.
+
+## Feature status
+
+The hosted pilot supports multilingual scheduling, address edits, prepaid links, returns, opt-out, human takeover and supervised browser calls. The evaluator endpoints use the supplied official sandbox key. The public demo simulates writes. The hosted assistant uses local rules and a lightweight classifier. Whisper Small handles speech recognition in the browser. External telephone dialing and durable cloud storage are outside this deployment.
+
+Performance counts each COD tracking number with a confirmed positive change once for the savings scenario. The range assumes every such change prevents a return at ₹150–₹200 each. Actual savings require delivery and return records plus a comparison group. A payment link alone does not prove payment.
+
 ## Hosted pilot
 
 [Explore the dashboard without signing in](https://dellivery-ndr-rescue-h81r.onrender.com/). With PUBLIC_DEMO and an operator password configured, the root creates a visitor inbox with five fictional shipments. Open Customer chat to reply in a second tab. Filters, test calls, takeover and metrics use this inbox. Changes are simulated. Reloading the same tab reuses its demo until expiry or a server reset. New demo starts over. Only share the root link, as individual chat URLs give access to that conversation.

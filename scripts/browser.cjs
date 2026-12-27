@@ -104,6 +104,28 @@ async function run() {
     await guest.reload();
     await link.waitFor();
     assert.equal(await link.getAttribute('href'),first);
+    const opened=guest.waitForEvent('popup');
+    await guest.locator('#walk-chat').click();
+    const customer=await opened;
+    customer.setDefaultTimeout(12000);
+    const send=async text=>{
+      const box=customer.locator('#chat-input:enabled');
+      await box.fill(text);
+      await box.press('Enter');
+    };
+    await send('tomorrow morning');
+    await customer.getByRole('button',{name:'Yes',exact:true}).waitFor();
+    await send('actually evening');
+    await customer.locator('.bubble.agent').filter({hasText:/evening/i}).last().waitFor();
+    await customer.getByRole('button',{name:'Yes',exact:true}).click();
+    await customer.getByText('Conversation closed',{exact:true}).waitFor();
+    await guest.setViewportSize({width:390,height:800});
+    await guest.locator('#refresh-button').click();
+    await guest.locator('#metrics summary').click();
+    await guest.getByText('₹150–₹200',{exact:true}).waitFor();
+    const bounds=await guest.locator('#metrics dl').boundingBox();
+    assert.ok(bounds.x>=0 && bounds.x+bounds.width<=390);
+    assert.equal(await guest.locator('#walk-chat').isVisible(),false);
     await guest.goto('http://127.0.0.1:3293/ops');
     await guest.getByText('Locked',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);

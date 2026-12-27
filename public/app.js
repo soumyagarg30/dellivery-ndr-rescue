@@ -196,6 +196,7 @@ async function refresh() {
     $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
   }
   if(visiting){
+    guideVisitor();
     $('#connection-label').textContent='Public demo';
     $('#source-label').textContent='Sample shipments · Changes stay in your demo';
   }
@@ -215,6 +216,10 @@ async function refresh() {
   $('#metric-rate').textContent = `${metrics.rescued_pct}%`;
   $('#metric-time').textContent = metrics.median_minutes_to_resolve === null ? '—' : metrics.median_minutes_to_resolve;
   $('#metric-cost').textContent = metrics.cost_per_rescued_inr == null ? "—" : `₹${Number(metrics.cost_per_rescued_inr).toFixed(2)}`;
+  const count=metrics.confirmed_cod_shipments;
+  const rupees=n=>'₹'+n.toLocaleString('en-IN');
+  $('#metric-savings').textContent=count ? rupees(count*150)+'–'+rupees(count*200) : '₹0';
+  $('#impact-note').textContent=(visiting?'Simulation. ':'')+count+' COD shipment'+(count===1?'':'s')+' with confirmed changes. At ₹150–₹200 per return, this assumes every change prevents a return. Actual deliveries are unverified.';
   renderQueue();
   await syncChat();
 }
@@ -272,6 +277,23 @@ $('#settings-form').onsubmit = (event) => {
   $('#settings-dialog').close();
   location.reload();
 };
+function guideVisitor(){
+  const link=$('#walk-chat');
+  const row=events.find(e=>e.reason_code==='CUSTOMER_NOT_REACHABLE');
+  const chat=conversations.find(c=>c.awb===row?.awb);
+  link.hidden=!chat || !!chat.outcome || !!chat.closed_by_agent;
+  if(link.hidden){
+    $('#walk-title').textContent='Review the result';
+    $('#walk-hint').textContent='Open Performance or expand the shipment timeline. Choose New demo to start over. Changes are simulated.';
+    return;
+  }
+  link.href='/chat.html?id='+encodeURIComponent(chat.id);
+  $('#walk-title').textContent='Try a missed delivery · '+row.brand;
+  $('#walk-hint').textContent=chat.human
+    ? 'Support is handling this chat. Resume the assistant from the shipment to try scheduling. Changes are simulated.'
+    : 'Send “tomorrow morning”, then “actually evening”. Confirm the new time and check Performance here. Changes are simulated.';
+}
+
 async function reloadQueue() {
   try { await refresh(); } catch (error) { showQueueError(error); }
 }

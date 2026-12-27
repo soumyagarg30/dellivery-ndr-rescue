@@ -581,6 +581,7 @@ async function serve(req, res) {
       recovery_enabled:!visit && recoveryEnabled,
       contacted: conversations.length,
       resolved: resolved.length,
+      confirmed_cod_shipments:new Set(resolved.filter(c=>c.ndr.payment_mode==='COD').map(c=>c.awb)).size,
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
       median_minutes_to_resolve: durations.length ? Math.round(minutes) : null,
       needs_ops: conversations.filter((c) => c.status === 'needs_ops').length,

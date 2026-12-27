@@ -18,7 +18,12 @@
     </div>
   </header>
   <main>
-    <div class="visitor-tip">Explore five sample shipments. Open <strong>Customer chat ↗</strong> to reply as the customer. Changes are simulated.</div>
+    <div class="visitor-tip">
+      <div><strong id="walk-title">Try a delivery rescue</strong>
+        <span id="walk-hint">Five fictional shipments. All changes are simulated.</span>
+      </div>
+      <a class="small-button" id="walk-chat" target="_blank" rel="noopener" hidden>Try this chat ↗</a>
+    </div>
     <section class="summary">
       <h1>Inbox <span id="nav-count">0</span></h1>
       <details id="metrics"><summary>Performance</summary>
@@ -28,6 +33,8 @@
           <dt>Share of chats</dt><dd id="metric-rate"></dd>
           <dt>Median time (min)</dt><dd id="metric-time"></dd>
           <dt>Estimated ₹ per change</dt><dd id="metric-cost"></dd>
+          <dt>Potential RTO savings</dt><dd id="metric-savings">—</dd>
+          <dt class="impact-note" id="impact-note"></dt>
         </dl>
       </details>
       <button id="refresh-button">Refresh</button>
