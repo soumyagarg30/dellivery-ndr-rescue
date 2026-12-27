@@ -1,6 +1,7 @@
 const http = require('node:http');
 const voice = require('./voice');
 const recovery = require('./recovery');
+const deviceSlot = require('../public/device');
 const {policyFor,costPerChange} = require('./policy');
 const {interpret,applySuggestion} = require('./understand');
 const local = require('./local-model');
@@ -265,16 +266,16 @@ async function writeAction(conversation, action, payload) {
 }
 
 const turns = new Map();
-function respondToMessage(conversation,text) {
+function respondToMessage(conversation,text,hint) {
   const previous = turns.get(conversation.id) || Promise.resolve();
-  const next = previous.catch(() => {}).then(() => handleTurn(conversation,text));
+  const next = previous.catch(() => {}).then(() => handleTurn(conversation,text,hint));
   turns.set(conversation.id,next);
   return next.finally(() => {
     if (turns.get(conversation.id) === next) turns.delete(conversation.id);
   });
 }
 
-async function handleTurn(conversation, text) {
+async function handleTurn(conversation, text, hint) {
   if (suppressed(conversation.ndr)) return [];
   voice.finish(conversation,'ended');
   let decision = classify(text, conversation);
@@ -290,6 +291,12 @@ async function handleTurn(conversation, text) {
   if (canInfer) {
     interpretation = await interpret(text,conversation,conversation.eval_mode && process.env.EVAL_AI!=='true' ? {} : process.env);
     if (suppressed(conversation.ndr)) return [];
+    // The browser is untrusted. Only use a time window as a suggestion.
+    if ((!interpretation || interpretation.intent==='unknown') && !conversation.eval_mode &&
+        !conversation.addressDraft && !conversation.pendingAction &&
+        ['morning','afternoon','evening'].includes(hint) && deviceSlot.words(text).length>=2) {
+      interpretation={intent:'schedule',slot:hint,day:'unknown',model:'On-device suggestion',inputTokens:0,outputTokens:0};
+    }
     if (interpretation && !conversation.human_takeover) {
       decision = applySuggestion(interpretation,text,conversation,decision);
       addTimeline(conversation.awb,'model.classified',interpretation);
@@ -452,6 +459,7 @@ async function serve(req, res) {
     return json(res, 503, { error: 'Configure OPS_PASSWORD before exposing the operations console' });
   }
   if (req.method === 'GET' && pathname === '/health') {
+    res.setHeader('Access-Control-Allow-Origin','https://soumyagarg30.github.io');
     const health = {ok:true,version:process.env.RENDER_GIT_COMMIT?.slice(0,7)};
     // Expose readiness without publishing shipment records or operator metrics.
     if (automated && !pilotIds) {
@@ -575,7 +583,7 @@ async function serve(req, res) {
     if (!conversation || conversation.eval_mode) return json(res, 404, { error: 'Conversation not found' });
     const body = await readBody(req);
     if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
-    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
+    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim(),body.slot_hint) });
   }
   if (req.method === 'POST' && pathname === '/api/eval/conversations') {
     if (!EVAL_ENABLED) return json(res, 404, { error: 'Evaluation routes are disabled' });

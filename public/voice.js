@@ -6,6 +6,7 @@ const voiceUI = (() => {
   bar.hidden=true;
   document.body.append(bar);
   let active;
+  const originalTitle=document.title;
   function display(message,buttons) {
     bar.hidden=false;
     bar.replaceChildren(document.createTextNode(message));
@@ -27,6 +28,7 @@ const voiceUI = (() => {
   function end(call,notify=true,message='') {
     if(active!==call)return;
     active=null;
+    document.title=originalTitle;
     clearTimeout(call.timer);
     clearTimeout(call.limit);
     call.stream?.getTracks().forEach(t=>t.stop());
@@ -37,7 +39,13 @@ const voiceUI = (() => {
     if(message)display(message,{Dismiss:()=>bar.hidden=true});
   }
   function controls(call,label) {
-    display(label,{'End call':()=>end(call)});
+    const buttons={};
+    const track=call.stream?.getAudioTracks()[0];
+    if(track)buttons[track.enabled?'Mute':'Unmute']=()=>{
+      track.enabled=!track.enabled;
+      controls(call,label);
+    };
+    display(label,{...buttons,'End call':()=>end(call)});
   }
   async function poll(call) {
     try {
@@ -93,10 +101,12 @@ const voiceUI = (() => {
   window.addEventListener('pagehide',()=>{if(active)end(active);});
   function incoming(c) {
     if(active)return;
+    document.title=c.ringing?'Incoming delivery call':originalTitle;
     if(!c.ringing){bar.hidden=true;return;}
     const labels=({hi:['डिलीवरी टीम का कॉल','उठाएँ','अस्वीकार'],ta:['டெலிவரி அழைப்பு','ஏற்க','நிராகரி']})[c.language] ||
       ['Delivery desk calling','Answer','Decline'];
     display(labels[0],{[labels[1]]:()=>connect(c.id,false),[labels[2]]:()=>{
+      document.title=originalTitle;
       bar.hidden=true;
       signal({id:c.id},{action:'end'}).catch(()=>{});
     }});

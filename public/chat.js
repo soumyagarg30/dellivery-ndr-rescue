@@ -212,6 +212,7 @@ async function load() {
   if (!conversationId) {
     const created = await fetch('/api/demo/chat',{method:'POST',headers:{'Content-Type':'application/json','x-ops-password':sessionStorage.getItem('ops_key') || ''},
       body:JSON.stringify({reason:query.get('reason'),language:query.get('language')})});
+    if(created.status>=500)throw Error('Delivery chat is temporarily unavailable.');
     if (created.ok) {
       const data=await created.json();
       if (data.shipments) return showShipments(data);
@@ -222,7 +223,8 @@ async function load() {
     history.replaceState(null,'','/chat.html?id='+encodeURIComponent(conversationId));
   }
   const current = ++revision;
-  const response = await fetch(`/api/chat/${encodeURIComponent(conversationId)}`);
+  const response = await fetch(`/api/chat/${encodeURIComponent(conversationId)}`,{signal:AbortSignal.timeout(18000)});
+  if(response.status>=500)throw Error('The server is waking up. Please try again.');
   const data = await response.json();
   if (response.status === 404 && current === revision && showArchive()) return;
   if (!response.ok) throw new Error(data.error || 'Unable to load chat.');
@@ -252,8 +254,9 @@ form.addEventListener('submit', async (event) => {
   input.disabled = true;
   statusLine.textContent = conversation.local_model ? 'Thinking…' : 'Sending…';
   try {
+    const slot_hint=await deviceSlot.infer(text,conversation);
     const response = await fetch('/api/chat/' + encodeURIComponent(conversationId) + '/messages', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, slot_hint })
     });
     if (!response.ok) throw new Error('Unable to send. Check the chat before retrying.');
     input.disabled = false;
@@ -273,18 +276,33 @@ form.addEventListener('submit', async (event) => {
 
 if (standalone) {
   practiceSend=startPractice(practiceAgent);
-} else load().then(() => {
+} else startOnline();
+
+async function startOnline() {
+  try {
+    await load();
+    if(conversation && !input.disabled)form.hidden=false;
+  } catch(error) {
+    body.replaceChildren();
+    const note=document.createElement('p');
+    note.textContent=error.message;
+    const retry=document.createElement('button');
+    retry.textContent='Reconnect';
+    retry.onclick=()=>{retry.disabled=true;startOnline();};
+    const practice=document.createElement('a');
+    practice.href='https://soumyagarg30.github.io/dellivery-ndr-rescue/';
+    practice.rel='noreferrer';
+    practice.textContent='Try a separate practice chat';
+    body.append(note,retry,document.createElement('br'),practice);
+    form.hidden=true;
+    return;
+  }
   if (!conversationId) return;
   setInterval(async () => {
-    if (sending || document.hidden || input.disabled) return;
+    if (sending || input.disabled) return;
+    if (document.hidden && (!conversation || (conversation.demo && !conversation.pilot) ||
+        conversation.human || conversation.messages.some(m=>m.role==='customer'))) return;
     try { await load(); }
     catch { statusLine.textContent = 'Connection lost. Reconnecting…'; }
   }, 3000);
-}).catch((error) => {
-  body.textContent = error.message;
-  const link = document.createElement('a');
-  link.href = '/';
-  link.textContent = 'Open the inbox';
-  body.append(document.createElement('br'),link);
-  form.hidden = true;
-});
+}

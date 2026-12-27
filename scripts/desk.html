@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Relay delivery desk</title>
+<style>
+body{background:#f6f6ef;color:#1d3f35;font:17px/1.55 system-ui;margin:0}
+main{max-width:32rem;margin:15vh auto;padding:2rem}
+h1{font:normal 2.7rem/1.08 Georgia;margin:1rem 0}
+strong{font:italic bold 2rem Georgia}
+b{color:#ce4e30}
+a{color:inherit}
+#desk,button{font:inherit;display:inline-block;padding:.65rem 1rem;border-radius:.6rem;background:#164939;color:white;border:0;text-decoration:none;cursor:pointer}
+[hidden]{display:none!important}
+footer{margin-top:2rem;border-top:1px solid #c9d7cc;padding-top:1rem;font-size:.94rem}
+</style>
+<main>
+<strong>relay<b>.</b></strong>
+<h1>Delivery desk</h1>
+<p role="status" id="check">Checking the shipment feed…</p>
+<a id="desk" href="https://dellivery-ndr-rescue-h81r.onrender.com/">Open desk directly</a>
+<button id="retry" hidden>Check again</button>
+<footer>While you wait, <a href="./">try a practice chat</a>. Practice stays in this browser and can’t change a shipment.</footer>
+</main>
+<script>
+const retry=document.querySelector('#retry'),check=document.querySelector('#check'),desk=document.querySelector('#desk');
+async function connect(attempt=0){
+  retry.hidden=true;
+  try{
+    const response=await fetch(desk.href+'health',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(data.intake==='ready'){
+      check.textContent='Shipments are ready. Opening the secure sign-in page…';
+      return location.replace(desk.href);
+    }
+    check.textContent=data.intake==='syncing'?'Loading shipments from the sandbox. The desk can open while the sync finishes.':'The desk is online. Waiting for shipments from the sandbox.';
+  }catch{
+    check.textContent='The free server may be waking up. We’ll check again shortly.';
+  }
+  if(attempt<18)setTimeout(()=>connect(attempt+1),Math.min(12000,3000+attempt*1000));
+  else{
+    check.textContent='The shipment feed is taking longer than expected. You can retry or open the desk directly.';
+    retry.hidden=false;
+  }
+}
+retry.onclick=()=>connect();
+connect();
+</script>
+</html>

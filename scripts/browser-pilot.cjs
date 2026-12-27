@@ -59,6 +59,8 @@ async function run(){
     await chat.bringToFront();
     await chat.getByRole('button',{name:'ஏற்க'}).click();
     await chat.getByText('Voice connected',{exact:false}).waitFor({timeout:20000});
+    await chat.getByRole('button',{name:'Mute',exact:true}).click();
+    await chat.getByRole('button',{name:'Unmute',exact:true}).click();
     await chat.getByRole('button',{name:'End call'}).click();
     await desk.bringToFront();
     await desk.locator('#voice-bar').waitFor({state:'hidden'});
