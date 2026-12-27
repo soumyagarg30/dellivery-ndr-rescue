@@ -6,13 +6,15 @@ A multilingual operations inbox and customer web chat for failed deliveries. Run
 
 ## Hosted pilot
 
-[Start the desk with automatic connection checks](https://soumyagarg30.github.io/dellivery-ndr-rescue/desk.html). This independent page checks only public readiness, retries while the free instance wakes, and opens the operator login when the sandbox is populated. The direct link can still show an upstream error when Render is unavailable.
+[Explore the dashboard without signing in](https://dellivery-ndr-rescue-h81r.onrender.com/). With PUBLIC_DEMO and an operator password configured, the root creates a visitor inbox with five fictional shipments. Open Customer chat to reply in a second tab. Filters, test calls, takeover and metrics use this inbox. Changes are simulated. Reloading the same tab reuses its demo until expiry or a server reset. New demo starts over. Only share the root link, as individual chat URLs give access to that conversation.
+
+[Start the desk with automatic connection checks](https://soumyagarg30.github.io/dellivery-ndr-rescue/desk.html). This independent page checks only public readiness, retries while the free instance wakes, and opens the visitor dashboard when the server responds. The direct link can still show an upstream error when Render is unavailable.
 
 For a backup, sign in to the managed desk, open Settings → Recover chats on this device → Save copy. After a restart wait for the first full sync, then choose Restore from that same browser. This is manual. Keep the same TMS key and ops password. Clearing browser storage removes the copy. Only untouched matching shipments can receive saved conversations. Unfinished chats go to the human queue, previous approvals are dropped and opt-outs are merged. No customer messages or writes are replayed. The snapshot is limited to 900 KB encoded and excludes credentials, demo and eval chats. Use only on a trusted device.
 
 Compatible browsers with an already-installed LanguageModel can suggest a window from allowlisted time clues. No automatic model downloads. The server uses suggestions only for unresolved scheduling language and requires separate confirmation. Tests use a simulated browser model. Web voice calls include microphone mute and an incoming tab title. The customer page must remain open and background polling depends on the browser.
 
-[Customer chat](https://dellivery-ndr-rescue-h81r.onrender.com/chat.html) · [Protected operations desk](https://dellivery-ndr-rescue-h81r.onrender.com/) · [Health](https://dellivery-ndr-rescue-h81r.onrender.com/health)
+[Customer chat](https://dellivery-ndr-rescue-h81r.onrender.com/chat.html) · [Protected operations desk](https://dellivery-ndr-rescue-h81r.onrender.com/ops) · [Health](https://dellivery-ndr-rescue-h81r.onrender.com/health)
 
 The Render sandbox uses fictional test shipments and a lightweight nearest-neighbour intent classifier with local rules. It can infer a time from phrases such as “after breakfast” after a day has been chosen. Ambiguous changes need a separate confirmation. The free server has no Qwen process or paid model key. Free instances may take a minute to wake and lose local data on restart. Only use fictional details. The generated OPS_PASSWORD is in the service environment on Render. Use Settings in the desk to sign in.
 

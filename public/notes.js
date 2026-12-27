@@ -48,7 +48,7 @@ function enableVoiceNotes() {
         audio.src=url=URL.createObjectURL(blob);
         audio.hidden=false;
         send.hidden=standalone;
-        info.textContent=standalone?'Practice playback only.':conversation.demo&&!conversation.pilot?
+        info.textContent=standalone?'Practice playback only.':conversation.demo&&!conversation.pilot&&!conversation.visitor?
           'Demo only · Use fictional details.':'Send to the delivery team for review. Audio expires in 30 minutes.';
       };
       recording.start();

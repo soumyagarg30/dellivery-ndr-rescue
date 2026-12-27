@@ -14,6 +14,7 @@ const { addressField, recoverLandmark, effectiveDayOffset, localDate, formatSlot
 const { state, save, addTimeline, batch } = require('./store');
 
 const PORT = Number(process.env.PORT || 3000);
+const publicDesk = process.env.PUBLIC_DEMO==='true' && !!process.env.OPS_PASSWORD && process.env.LOCAL_PILOT!=='true';
 const EVAL_ENABLED = process.env.EVAL_ENABLED === 'true';
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const DEMO_NDRS = [
@@ -88,7 +89,7 @@ function callInfo(c) {
   const blocked=suppressed(c.ndr)||c.closed_by_agent||c.outcome||c.eval_mode||c.status==='resolved';
   const busy=voice.active(c.id);
   const can_call=!blocked&&!busy&&voice.eligible(c);
-  const can_test_call=!blocked&&!busy&&sandboxCalls&&c.key_source==='server';
+  const can_test_call=!blocked&&!busy&&(!!c.visitor || (sandboxCalls&&c.key_source==='server'));
   const reminder_due=reminderTimers.has(c.id)?Date.parse(c.created_at)+reminderDelay:null;
   const reason=blocked?'Conversation closed':busy?'Call in progress':c.voice_attempted?'Follow-up call already attempted':
     c.human_takeover?'Human support active':c.messages.some(m=>m.role==='customer')?'Customer replied':
@@ -147,7 +148,7 @@ function suppressed(ndr) {
 const pilotIds = process.env.LOCAL_PILOT === 'true'
   ? new Set(JSON.parse(fs.readFileSync(path.join(process.env.DATA_DIR,'pilot-ids.json'),'utf8'))) : null;
 function deskChats() {
-  return [...byAwb.values()].filter(c => !c.eval_mode && (!automated || c.key_source === 'server') &&
+  return [...byAwb.values()].filter(c => !c.visitor && !c.eval_mode && (!automated || c.key_source === 'server') &&
     (!pilotIds || pilotIds.has(c.awb)));
 }
 const automated = Boolean(process.env.TMS_API_KEY) && process.env.AUTO_INGEST !== 'false';
@@ -460,15 +461,70 @@ async function handleTurn(conversation, text, hint) {
   return reply ? [{ text: reply }] : [];
 }
 
+// A visitor capability only controls five generated chats. It never selects a TMS client.
+const visitorKey=token=>crypto.createHash('sha256').update(token).digest('hex');
+function visitChats(token){
+  if(!token || !/^[a-f0-9]{64}$/.test(token))return [];
+  const owner=visitorKey(token);
+  return [...byAwb.values()].filter(c=>c.visitor===owner && c.key_source==='demo' && !c.eval_mode);
+}
+function createVisit(){
+  const token=crypto.randomBytes(32).toString('hex');
+  const owner=visitorKey(token);
+  batch(()=>{
+    DEMO_NDRS.forEach((row,i)=>{
+      const awb='VISIT-'+crypto.randomBytes(8).toString('hex').toUpperCase()+'-'+(i+1);
+      const ndr={...row,awb,ndr_id:awb,customer:{...row.customer,name:['Anika','Rohan','Maya','Karthik','Sara'][i]}};
+      addTimeline(awb,'demo.started',{reason_code:row.reason_code});
+      const c=createConversation(ndr);
+      c.visitor=owner;
+    });
+  });
+  return token;
+}
+function expireVisits(){
+  let changed=false;
+  for(const c of byAwb.values()){
+    if(!c.visitor || Date.now()-Date.parse(c.created_at)<24*3600000 || turns.has(c.id) || voice.active(c.id))continue;
+    clearReminder(c);
+    clips.purge(c.id);
+    byAwb.delete(c.awb);
+    delete state.conversations[c.id];
+    delete state.timelines[c.awb];
+    delete state.optOuts[c.awb];
+    for(const key of Object.keys(state.writeReservations))if(key.startsWith(c.awb+':'))delete state.writeReservations[key];
+    changed=true;
+  }
+  if(changed)save();
+}
+if(publicDesk)setInterval(expireVisits,15*60000).unref();
 async function serve(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+  const visitorToken=publicDesk && req.headers['x-demo-desk'];
+  if(publicDesk && pathname==='/api/demo/desk' && req.method==='POST'){
+    if(req.headers['x-demo-start']!=='1')return json(res,400,{error:'Invalid demo request'});
+    if(visitChats(visitorToken).length)return json(res,200,{token:visitorToken});
+    if([...byAwb.values()].filter(c=>c.visitor).length>=1000)
+      return json(res,429,{error:'Demo capacity reached. Please try again later.'});
+    return json(res,200,{token:createVisit()});
+  }
+  const visit=visitorToken ? visitChats(visitorToken) : null;
+  if(visit){
+    if(!visit.length)return json(res,410,{error:'Demo expired. Reload to start a new desk.'});
+    const item=pathname.match(/^\/api\/conversations\/([^/]+)\/(voice|reply|takeover|resume)$/);
+    const detail=pathname==='/api/conversations/detail' && req.method==='GET';
+    const read=req.method==='GET' && ['/api/ndr','/api/conversations','/api/metrics'].includes(pathname);
+    const id=detail?url.searchParams.get('id'):item?.[1];
+    if(!read && !((item || detail) && visit.some(c=>c.id===id)))return json(res,403,{error:'Outside this demo'});
+    if(pathname==='/api/ndr')return json(res,200,{source:'visitor',events:visit.map(c=>c.ndr)});
+  }
   const isEvalRoute = pathname.startsWith('/api/eval/');
   const publicDemo = process.env.PUBLIC_DEMO === 'true' && !pilotIds &&
     pathname === '/api/demo/chat' && req.method === 'POST';
   const isWebhook = pathname === '/api/webhooks/tms';
   const isCustomerChat = pathname.startsWith('/api/chat/');
-  if (pathname.startsWith('/api/') && !isEvalRoute && !isWebhook && !isCustomerChat && !publicDemo && process.env.OPS_PASSWORD
+  if (pathname.startsWith('/api/') && !isEvalRoute && !isWebhook && !isCustomerChat && !publicDemo && !visit && process.env.OPS_PASSWORD
       && !constantTimeEqual(req.headers['x-ops-password'] || '', process.env.OPS_PASSWORD)) {
     return json(res, 401, { error: 'Operations access is required' });
   }
@@ -509,7 +565,7 @@ async function serve(req, res) {
     }
   }
   if (req.method === 'GET' && pathname === '/api/metrics') {
-    const conversations = deskChats();
+    const conversations = visit || deskChats();
       const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
     const durations = resolved.map((c) => new Date(c.resolved_at) - new Date(c.created_at)).filter(Number.isFinite);
       durations.sort((a, b) => a - b);
@@ -517,7 +573,7 @@ async function serve(req, res) {
       const minutes = durations.length ? (durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 60000 : 0;
     return json(res, 200, {
       model: local.model || (process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : null),
-      recovery_enabled:recoveryEnabled,
+      recovery_enabled:!visit && recoveryEnabled,
       contacted: conversations.length,
       resolved: resolved.length,
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
@@ -534,7 +590,7 @@ async function serve(req, res) {
       return json(res,200,{shipments,total:pilotIds.size});
     }
     if (!publicDemo && clientFor(req)) return json(res, 404, {error:'Demo unavailable'});
-    if (publicDemo && [...byAwb.values()].filter(c=>c.key_source==='demo').length >= 1000) return json(res,429,{error:'Demo capacity reached'});
+    if (publicDemo && [...byAwb.values()].filter(c=>c.key_source==='demo' && !c.visitor).length >= 1000) return json(res,429,{error:'Demo capacity reached'});
     const request = await readBody(req);
     const template = DEMO_NDRS.find(row=>row.reason_code===request?.reason) || DEMO_NDRS[0];
     const preferred_language = ['en','hi','hinglish','ta'].includes(request?.language) ? request.language : 'en';
@@ -560,7 +616,7 @@ async function serve(req, res) {
     return json(res, 200, { events: [...demos.reverse().map(c => c.ndr), ...DEMO_NDRS], source: 'demo' });
   }
   if (req.method === 'GET' && pathname === '/api/conversations') {
-    const conversations = deskChats().map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const conversations = (visit || deskChats()).map(({ tms_api_key, ...item }) => item).sort((a, b) => b.created_at.localeCompare(a.created_at));
     return json(res, 200, { conversations });
   }
   if (req.method === 'GET' && pathname === '/api/conversations/detail') {
@@ -590,12 +646,12 @@ async function serve(req, res) {
     batch(()=>{
       const message=addMessage(c,'customer','Voice note');
       message.clip=clip;
-      if(c.key_source!=='demo'){
+      if(c.key_source!=='demo' || c.visitor){
         c.human_takeover=true;
         c.status='needs_ops';
       }
       addTimeline(c.awb,'voice.note_received',{conversation_id:c.id});
-      addMessage(c,'agent',c.key_source==='demo'?'Practice recording only. Type your request to continue.':
+      addMessage(c,'agent',c.key_source==='demo' && !c.visitor?'Practice recording only. Type your request to continue.':
         ({hi:'आपका वॉइस मैसेज टीम के लिए दर्ज है।',ta:'உங்கள் குரல் செய்தி குழுவுக்கு அனுப்பப்பட்டது.',hinglish:'Voice note team ko bhej diya hai.'})[c.language] || 'Your voice note is with the delivery team for review.');
     });
     return json(res,200,{ok:true});
@@ -606,7 +662,7 @@ async function serve(req, res) {
     const c = findConversation(voicePath[2]);
     if (!c || c.eval_mode || suppressed(c.ndr) || c.closed_by_agent || c.outcome)
       return json(res,404,{error:'Call unavailable'});
-    const result = voice.signal(c,voicePath[1]==='conversations',body,addTimeline,sandboxCalls);
+    const result = voice.signal(c,voicePath[1]==='conversations',body,addTimeline,sandboxCalls || !!visit);
     return json(res,result.error?409:200,result);
   }
   const customerChat = pathname.match(/^\/api\/chat\/([^/]+)$/);
@@ -618,7 +674,7 @@ async function serve(req, res) {
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
-      brand:conversation.ndr.brand, pilot:Boolean(pilotIds?.has(conversation.awb)),
+      visitor:!!conversation.visitor, brand:conversation.ndr.brand, pilot:Boolean(pilotIds?.has(conversation.awb)),
       landmark_recovered: Boolean(recovered), address_field: recovered ? 'pin' : addressField(conversation.addressDraft),
       local_model: local.model, last_model:conversation.last_model,
       outcome: conversation.outcome, summary: conversation.outcome ? conversation.pendingSummary : null,
@@ -768,7 +824,12 @@ async function serve(req, res) {
   }
 
   if (req.method === 'GET') {
-    const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if(publicDesk && ['/', '/index.html','/ops'].includes(pathname)){
+      const html=fs.readFileSync(path.join(PUBLIC_DIR,'index.html'),'utf8');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(pathname==='/ops'?html:html.replace('<body>','<body data-visitor="true">'));
+    }
+    const file = pathname === '/' || pathname==='/ops' ? 'index.html' : pathname.slice(1);
     const target = path.resolve(PUBLIC_DIR, file);
     if (!target.startsWith(`${PUBLIC_DIR}${path.sep}`) && target !== path.join(PUBLIC_DIR, 'index.html')) return json(res, 403, { error: 'Forbidden' });
     if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return json(res, 404, { error: 'Not found' });

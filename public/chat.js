@@ -157,7 +157,8 @@ function render() {
   body.scrollTop = body.scrollHeight;
   document.querySelector('#shipment-id').textContent = `${conversation.demo && !conversation.pilot ? 'Demo · ' : ''}${conversation.awb}`;
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
-  restart.hidden = !conversation.demo;
+  restart.hidden = !conversation.demo || conversation.visitor;
+  if(conversation.visitor)document.querySelector('footer').textContent='Interactive demo · Replies appear in your demo inbox.';
   const receipt = document.querySelector('#receipt');
   receipt.hidden = !(closed && conversation.summary && conversation.outcome !== 'opt_out');
   receipt.textContent = receipt.hidden ? '' : (conversation.demo ? 'Simulated change · ' : 'Confirmed · ') + conversation.summary;
@@ -193,7 +194,7 @@ function showArchive() {
   return true;
 }
 function setupDemo() {
-  if (!conversation.demo || conversation.pilot || !conversation.awb.startsWith('DEMO-')) return;
+  if (!conversation.demo || conversation.pilot || conversation.visitor || !conversation.awb.startsWith('DEMO-')) return;
   const issue = document.querySelector('#scenario');
   const lang = document.querySelector('#language');
   if (document.querySelector('#practice').hidden) {
@@ -302,7 +303,7 @@ async function startOnline() {
   if (!conversationId) return;
   setInterval(async () => {
     if (sending || input.disabled) return;
-    if (document.hidden && (!conversation || (conversation.demo && !conversation.pilot) ||
+    if (document.hidden && (!conversation || (conversation.demo && !conversation.pilot && !conversation.visitor) ||
         conversation.human || conversation.messages.some(m=>m.role==='customer'))) return;
     try { await load(); }
     catch { statusLine.textContent = 'Connection lost. Reconnecting…'; }

@@ -18,7 +18,7 @@ footer{margin-top:2rem;border-top:1px solid #c9d7cc;padding-top:1rem;font-size:.
 <main>
 <strong>relay<b>.</b></strong>
 <h1>Delivery desk</h1>
-<p role="status" id="check">Checking the shipment feed…</p>
+<p role="status" id="check">Opening the public dashboard…</p>
 <a id="desk" href="https://dellivery-ndr-rescue-h81r.onrender.com/">Open desk directly</a>
 <button id="retry" hidden>Check again</button>
 <footer>While you wait, <a href="./">try a practice chat</a>. Practice stays in this browser and can’t change a shipment.</footer>
@@ -31,8 +31,8 @@ async function connect(attempt=0){
     const response=await fetch(desk.href+'health',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
     if(!response.ok)throw Error();
     const data=await response.json();
-    if(data.intake==='ready'){
-      check.textContent='Shipments are ready. Opening the secure sign-in page…';
+    if(data.ok){
+      check.textContent='Opening your interactive demo…';
       return location.replace(desk.href);
     }
     check.textContent=data.intake==='syncing'?'Loading shipments from the sandbox. The desk can open while the sync finishes.':'The desk is online. Waiting for shipments from the sandbox.';

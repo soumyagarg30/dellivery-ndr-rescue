@@ -5,7 +5,7 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 async function run() {
   const app = spawn(process.execPath,['src/server.js'],{env:{...process.env,PORT:'3291',DATA_DIR:require('fs').mkdtempSync('/tmp/relay-ui-'),TMS_API_KEY:'',OPS_PASSWORD:'',NODE_ENV:'test',HOST:'127.0.0.1'}});
-  let browser;
+  let browser,guestApp;
   try {
     await once(app.stdout,'data');
     browser = await chromium.launch({channel:'chrome',headless:true});
@@ -88,8 +88,27 @@ async function run() {
     await click('Sign in');
     await page.locator('#ops-key').waitFor();
     assert.equal(await page.locator('#tms-key').isVisible(),false);
+    guestApp=spawn(process.execPath,['src/server.js'],{env:{...process.env,PORT:'3293',DATA_DIR:require('fs').mkdtempSync('/tmp/relay-guest-'),TMS_API_KEY:'',OPS_PASSWORD:'private-fixture',PUBLIC_DEMO:'true',NODE_ENV:'production',HOST:'127.0.0.1'}});
+    await once(guestApp.stdout,'data');
+    const guest=await browser.newPage();
+    guest.on('pageerror',e=>errors.push(e.message));
+    guest.setDefaultTimeout(10000);
+    await guest.goto('http://127.0.0.1:3293/');
+    await guest.getByText('5 shown',{exact:true}).waitFor();
+    assert.equal(await guest.locator('#settings-dialog').isVisible(),false);
+    const link=guest.getByRole('link',{name:/Customer chat/});
+    const first=await link.getAttribute('href');
+    await guest.getByRole('button',{name:'Take over'}).click();
+    await guest.getByRole('button',{name:'Resume AI assistant'}).click();
+    await guest.getByRole('button',{name:'Take over'}).waitFor();
+    await guest.reload();
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),first);
+    await guest.goto('http://127.0.0.1:3293/ops');
+    await guest.getByText('Locked',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
   } finally {
+    guestApp?.kill();
     app.kill();
     await browser?.close();
   }

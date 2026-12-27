@@ -24,7 +24,7 @@ function signal(c, desk, body, record, sandbox=false) {
   if (typeof sdp!=='string' || sdp.length>24000 || !sdp.startsWith('v=0') ||
       !/^m=audio /m.test(sdp) || /^m=(?!audio )/m.test(sdp)) return invalid;
   const test=body.test===true;
-  const allowed=test ? sandbox && c.key_source==='server' && !c.closed_by_agent && !c.outcome && !c.eval_mode : eligible(c);
+  const allowed=test ? sandbox && (c.key_source==='server' || (c.visitor && c.key_source==='demo')) && !c.closed_by_agent && !c.outcome && !c.eval_mode : eligible(c);
   if (desk && body.action==='offer' && !call && allowed) {
     if(!test)c.voice_attempted=true;
     calls.set(c.id,{offer:sdp,record,timer:setTimeout(()=>finish(c,'missed'),45000).unref()});

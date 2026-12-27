@@ -39,6 +39,36 @@ async function run(){
     assert.equal((await api('ndr')).events.length,2);
     const health=await fetch('http://127.0.0.1:3292/health').then(r=>r.json());
     assert.equal(health.intake,'ready');
+    const base='http://127.0.0.1:3292';
+    assert.match(await (await fetch(base)).text(),/data-visitor="true"/);
+    assert.doesNotMatch(await (await fetch(base+'/ops')).text(),/data-visitor="true"/);
+    const visit=async()=> (await (await fetch(base+'/api/demo/desk',{method:'POST',headers:{'x-demo-start':'1'}})).json()).token;
+    const guest=async(token,url,method='GET',status=200)=>{
+      const response=await fetch(base+'/api/'+url,{method,headers:{'x-demo-desk':token}});
+      assert.equal(response.status,status,url);
+      return response.json();
+    };
+    const one=await visit(),two=await visit();
+    const samples=(await guest(one,'conversations')).conversations;
+    assert.equal(samples.length,5);
+    assert.ok(samples.every(c=>c.key_source==='demo'));
+    assert.equal((await guest(one,'ndr')).source,'visitor');
+    const sample=samples[0].id;
+    const managed=(await api('conversations')).conversations[0].id;
+    for(const [token,other] of [[two,sample],[one,managed]]){
+      await guest(token,'conversations/detail?id='+other,'GET',403);
+      await guest(token,'conversations/'+other+'/takeover','POST',403);
+      await guest(token,'conversations/'+other+'/voice','POST',403);
+      await guest(token,'desk-backup','GET',403);
+    }
+    await guest(one,'conversations/'+sample+'/takeover','POST');
+    await guest(one,'conversations/'+sample+'/resume','POST');
+    await api('chat/'+sample+'/messages',{text:'tomorrow morning'});
+    await api('chat/'+sample+'/messages',{text:'yes'});
+    assert.equal((await guest(one,'metrics')).resolved,1);
+    assert.equal((await guest(two,'metrics')).resolved,0);
+    assert.equal((await api('metrics')).resolved,0);
+    assert.equal(writes.size,0);
     const demo = await fetch('http://127.0.0.1:3292/api/demo/chat',{method:'POST'});
     assert.equal(demo.status,200);
     const path='chat/'+(await demo.json()).conversation_id;

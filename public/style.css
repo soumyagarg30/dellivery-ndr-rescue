@@ -98,3 +98,7 @@ dialog p,dialog label,dialog input{display:block;margin:14px 0;width:100%}
 #call-customer:not(:disabled){background:#174b3e;color:white;border-color:#174b3e}
 #call-customer:disabled{opacity:.6;cursor:not-allowed}
 .bubble audio{display:block;margin-top:6px;max-width:100%;width:220px}
+.visitor-tip{display:none}
+body[data-visitor] .visitor-tip{display:block;background:#e8f1e7;border-radius:8px;color:#194c3f;padding:10px 14px;font-size:14px;line-height:1.45;margin-top:10px}
+body[data-visitor] .content-grid{height:max(530px,calc(100dvh - 270px))}
+@media(max-width:800px){body[data-visitor] .content-grid{height:auto}}

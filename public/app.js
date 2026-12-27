@@ -1,4 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
+const visiting=document.body.dataset.visitor==='true';
+let visitorToken=visiting ? sessionStorage.getItem('relay_visit') : null;
 const tmsKey = sessionStorage.getItem('tms_key') || '';
 let opsKey = sessionStorage.getItem('ops_key') || '';
 let events = [];
@@ -9,6 +11,7 @@ let source = 'sandbox';
 let loginRequired = false;
 
 function authHeaders(extra = {}) {
+  if(visiting)return {...extra,'x-demo-desk':visitorToken||''};
   return { ...extra, ...(tmsKey ? { 'x-tms-api-key': tmsKey } : {}), ...(opsKey ? { 'x-ops-password': opsKey } : {}) };
 }
 
@@ -128,7 +131,7 @@ function renderConversation(conversation, timeline = []) {
     <div class="chat-actions"><button class="small-button" id="call-customer">Voice call</button><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Resume AI assistant' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
     <div id="call-info"></div>
-    ${result ? `<div class="outcome"><strong>${source==='pilot'?'Simulated · ':''}${result}</strong> ${conversation.outcome==='opt_out'?'':escapeText(conversation.pendingSummary || '')}</div>` : ''}
+    ${result ? `<div class="outcome"><strong>${(visiting || source==='pilot')?'Simulated · ':''}${result}</strong> ${conversation.outcome==='opt_out'?'':escapeText(conversation.pendingSummary || '')}</div>` : ''}
     <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}${message.clip ? `<audio controls preload="none" src="/api/chat/${encodeURIComponent(conversation.id)}/notes/${encodeURIComponent(message.clip)}"></audio>` : ''}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
     <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Reply to customer…" autocomplete="off"><button class="send-button">Send reply</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.type==='pincode.checked' ? (item.serviceable ? 'Serviceable' : 'Outside delivery area') : item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
@@ -183,7 +186,7 @@ async function refresh() {
   source = ndrData.source;
   $('#recovery').hidden = !metrics.recovery_enabled || !!tmsKey;
   loginRequired = false;
-  $('#settings-button').textContent = 'Settings';
+  $('#settings-button').textContent = visiting?'New demo':'Settings';
   conversations = conversationData.conversations || [];
   $('#source-label').textContent = source === 'demo' ? 'Demo data · add your TMS key to connect' : 'TMS sandbox connected';
   $('#connection-label').textContent = source === 'demo' ? 'Demo mode' : ndrData.feed?.failed ? 'Sync failed · retrying' : ndrData.feed?.running ? 'Syncing shipments…' : 'TMS connected';
@@ -191,6 +194,10 @@ async function refresh() {
   if (source === 'pilot') {
     $('#connection-label').textContent = 'Local simulator';
     $('#source-label').textContent = 'Pilot pack · Simulated writes · ' + events.length + ' shipments loaded';
+  }
+  if(visiting){
+    $('#connection-label').textContent='Public demo';
+    $('#source-label').textContent='Sample shipments · Changes stay in your demo';
   }
   clearTimeout(syncRetry);
   queueState(events.length > 0);
@@ -230,6 +237,13 @@ $('#status-filter').addEventListener('change', renderQueue);
 $('#refresh-button').onclick = reloadQueue;
 $('#dismiss-settings').onclick = $('.dialog-close').onclick = () => $('#settings-dialog').close();
 $('#settings-button').onclick = () => {
+  if(visiting){
+    if(confirm('Start over with five new sample shipments?')){
+      sessionStorage.removeItem('relay_visit');
+      location.reload();
+    }
+    return;
+  }
   const custom = !loginRequired && source !== 'pilot' && (source === 'demo' || !!tmsKey);
   $('#settings-title').textContent = loginRequired ? 'Operator sign in' :
     source === 'pilot' ? 'Pilot simulator' : source === 'demo' ? 'Demo shipments' : 'Shipment source';
@@ -262,6 +276,12 @@ async function reloadQueue() {
   try { await refresh(); } catch (error) { showQueueError(error); }
 }
 function showQueueError(error) {
+  if(visiting){
+    $('#connection-label').textContent='Demo unavailable';
+    $('#ndr-list').innerHTML='<div class="empty"><p>Reload to reconnect to your demo.</p><button id="reload-demo">Reload</button></div>';
+    $('#reload-demo').onclick=()=>location.reload();
+    return;
+  }
   if (loginRequired) {
     $('#recovery').hidden = true;
     queueState(false,'Locked');
@@ -277,8 +297,21 @@ function showQueueError(error) {
   queueState(false,'Offline');
   $('#ndr-list').innerHTML = `<div class="empty"><p>${escapeText(error.message)}<br><br>Check the TMS key or ops access password in connection settings.</p></div>`;
 }
-reloadQueue();
-setInterval(reloadQueue, 60000);
+async function openDesk(){
+  if(visiting){
+    $('.desk').textContent='Interactive demo';
+    $('#settings-button').textContent='New demo';
+    $('#connection-label').textContent='Opening demo…';
+    $('#ndr-list').textContent='Preparing your sample shipments…';
+    const response=await fetch('/api/demo/desk',{method:'POST',headers:authHeaders({'x-demo-start':'1'})});
+    if(!response.ok)throw Error('Could not open the demo.');
+    visitorToken=(await response.json()).token;
+    sessionStorage.setItem('relay_visit',visitorToken);
+  }
+  await reloadQueue();
+  setInterval(reloadQueue,visiting?15000:60000);
+}
+openDesk().catch(showQueueError);
 
 $('#try-chat').onclick = () => {
   if (source !== 'pilot') return location.assign('/chat.html');
@@ -300,6 +333,7 @@ async function syncChat() {
   if (changedStatus) {
     conversations = conversations.map(c=>c.id===id?data.conversation:c);
     renderQueue();
+    if(visiting)void reloadQueue();
   }
   $('#chat-input').value = draft;
   if (editing) $('#chat-input').focus();
