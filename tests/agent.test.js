@@ -144,3 +144,35 @@ test('speech variants preserve tomorrow evening for customer review', () => {
     assert.equal(proposal.payload.slot, 'evening');
   }
 });
+
+test('conflicting windows require a choice, retaining the requested day when available',()=>{
+  const c=conversation('CUSTOMER_NOT_REACHABLE');
+  const result=classify('tomorrow morning or evening?',c);
+  assert.equal(result.type,'clarify');
+  assert.equal(result.action,undefined);
+  if(effectiveDayOffset(1)===1){
+    const revised=classify('evening',c);
+    assert.equal(revised.type,'propose');
+    assert.equal(revised.payload.slot,'evening');
+  }
+  for(const text of ['tomorrow morning or evening, either is fine','today morning or tomorrow evening','कल सुबह या शाम','நாளை காலை அல்லது மாலை']){
+    assert.equal(classify(text,conversation('CUSTOMER_NOT_REACHABLE')).type,'clarify',text);
+  }
+});
+
+test('spoken corrections replace rejected windows without authorizing a change',()=>{
+  for(const text of ['tomorrow morning, actually evening','not morning, tomorrow evening','kal subah nahi, shaam','कल सुबह नहीं, शाम','நாளை காலை இல்லை, மாலை']){
+    const result=classify(text,conversation('CUSTOMER_NOT_REACHABLE'));
+    assert.equal(result.type,'propose',text);
+    assert.equal(result.payload.slot,'evening',text);
+  }
+});
+
+test('negated returns never propose sending the parcel back',()=>{
+  for(const text of ['do not return','please don’t cancel','wapas mat bhejna','वापस मत भेजना','திருப்பி அனுப்ப வேண்டாம்']){
+    assert.equal(classify(text,conversation('CUSTOMER_REFUSED')).type,'clarify',text);
+  }
+  const result=classify("don't cancel, deliver tomorrow evening",conversation('CUSTOMER_REFUSED'));
+  assert.equal(result.action,'reattempt');
+  assert.equal(result.payload.slot,'evening');
+});

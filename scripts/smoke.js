@@ -46,6 +46,13 @@ async function run(){
     return '/api/chat/'+result.conversation_id;
   }
   const slot=await demo(4);
+  await call(slot+'/messages',{text:'tomorrow morning'});
+  await call(slot+'/messages',{text:'tomorrow morning or evening?'});
+  assert.equal((await call(slot)).conversation.pending,false);
+  await call(slot+'/messages',{text:'yes'});
+  assert.equal((await call(slot)).conversation.outcome,null);
+  await call(slot+'/messages',{text:'do not return'});
+  assert.equal((await call(slot)).conversation.pending,false);
   await call(slot+'/messages',{text:'tomorrow'});
   await call(slot+'/messages',{text:'returning after daycare',slot_hint:'evening'});
   const suggestion=(await call(slot)).conversation;

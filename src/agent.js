@@ -249,6 +249,17 @@ function clarify(text, c, language, copy) {
   const ask = prompt => ({type:'clarify',language,copy,prompt});
   const draft = c.addressDraft;
   const pending = c.pendingPayload;
+  // A request to keep the parcel must never become a return proposal.
+  const keep = /\b(?:(?:do not|don['’]?t|never) (?:please )?(?:cancel|return|send (?:it|this) back)|(?:cancel|return|wapas) (?:mat|nahi) (?:kar\w*|bhej\w*))\b|(?:वापस|रद्द) (?:मत|नहीं)|திருப்பி அனுப்ப வேண்டாம்|ரத்து செய்ய வேண்டாம்/i;
+  if (keep.test(text)) {
+    c.paused=false;
+    const rest=text.replace(keep,'').trim();
+    if (!has(words.refusal,rest) && dayOffset(rest)!==null && slotFor(rest) && !/maybe|not sure|let me check/i.test(rest)) {
+      return candidate(rest,language,c);
+    }
+    c.slotDraft=null;
+    return ask(say('I haven’t requested a return. Which day and time work for delivery?', 'वापसी का अनुरोध नहीं किया है। किस दिन और समय डिलीवरी चाहिए?', 'Return request nahi ki hai. Delivery kis din aur kab chahiye?', 'திருப்பி அனுப்பக் கோரவில்லை. எந்த நாள், நேரத்தில் டெலிவரி வேண்டும்?'));
+  }
   const later = /\b(?:let me (?:ask|check|confirm)|need to (?:ask|check)|not sure|maybe|wait a (?:moment|minute)|hold on|don.t cancel|do not cancel|don.t return|don.t send it back|pehle pooch|puch ke|pata nahi)\b|पूछ कर|पता नहीं|தெரியவில்லை|கேட்டுவிட்டு/i;
   if (later.test(text)) {
     // Retain the proposed details, never the permission to apply them.
@@ -413,12 +424,34 @@ function classify(text, conversation) {
   return candidate(text, language, conversation) || { type: 'redirect', language, copy };
 }
 
-function candidate(text, language, conversation) {
+function candidate(text, language, conversation, inheritedDay=null) {
+  const windows=['morning','afternoon','evening'].filter(key=>has(words[key],text));
+  if(windows.length>1){
+    const parts=text.split(/[,;]|\b(?:but|actually|rather|lekin)\b|लेकिन|ஆனால்/i);
+    const last=parts.at(-1);
+    const rejects=/\b(?:not|no|can't|cannot|nahi|nahin|mat|unavailable)\b|नहीं|இல்லை|வேண்டாம்|முடியாது/i;
+    const earlier=parts.slice(0,-1).join(' ');
+    const correction=parts.length>1 && !/\b(?:or|ya)\b|या |அல்லது/i.test(text) && slotFor(earlier) && !rejects.test(last) &&
+      (rejects.test(earlier) || /\b(?:actually|instead|rather)\b/i.test(text)) &&
+      windows.filter(key=>has(words[key],last)).length===1;
+    const day=dayOffset(text);
+    const previous=conversation.pendingAction==='reattempt'?conversation.pendingPayload:conversation.slotDraft;
+    if(correction && (dayOffset(last)!==null || day===null || !/\bnot (?:today|tomorrow)\b/i.test(earlier))){
+      return candidate(last,language,conversation,day);
+    }
+    // Keep an unambiguous day only. A follow-up must still produce a new proposal.
+    const date=day===null?previous?.date:(!rejects.test(text) && effectiveDayOffset(day)===day &&
+      !/\b(?:today|aaj)\b.*\b(?:tomorrow|kal)\b|\b(?:tomorrow|kal)\b.*\b(?:today|aaj)\b/i.test(text)?localDate(day):null);
+    conversation.slotDraft=date?{date}:null;
+    const copy=copyFor(language);
+    const question={en:'Which one time works best — morning, afternoon or evening?',hi:'एक समय चुनें — सुबह, दोपहर या शाम?',hinglish:'Ek time chunein — subah, dopahar ya shaam?',ta:'ஒரு நேரத்தைத் தேர்வு செய்யுங்கள் — காலை, மதியம் அல்லது மாலை?'};
+    return {type:'clarify',language,copy,prompt:date?date+' · '+question[language]:copy.askSlot};
+  }
   // A correction after a comma or "but" supersedes an earlier unavailable day.
   const parts = text.split(/[,;]|\b(?:but|instead|lekin)\b/i);
   const correction = parts.at(-1);
   if (parts.length > 1 && dayOffset(correction) !== null && /not|nahi|can't|instead|but|rather|nahin|नहीं|இல்லை/i.test(text)) text = correction;
-  let offset = dayOffset(text);
+  let offset = dayOffset(text) ?? inheritedDay;
   let slot = slotFor(text);
   const hour=text.match(/\b(?:after|around|at|by|from)?\s*(1[0-2]|[1-9])(?::[0-5]\d)?\s*(am|pm)\b/i);
   if (!slot && hour) {
