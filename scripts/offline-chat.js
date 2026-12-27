@@ -22,9 +22,13 @@ function startPractice(agent) {
     conversation=state;
     render();
   }
-  function send(text) {
+  function send(text,spoken=false) {
     if (state.status!=='active') return;
     const decision = classify(text,state);
+    if(spoken && decision.type==='confirm'){
+      decision.type='propose';
+      decision.summary=state.pendingSummary;
+    }
     const {copy,type,action,payload,summary,prompt} = decision;
     add('customer',text);
     state.language=decision.language;

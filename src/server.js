@@ -282,19 +282,23 @@ async function writeAction(conversation, action, payload) {
 }
 
 const turns = new Map();
-function respondToMessage(conversation,text,hint) {
+function respondToMessage(conversation,text,hint,spoken=false) {
   const previous = turns.get(conversation.id) || Promise.resolve();
-  const next = previous.catch(() => {}).then(() => handleTurn(conversation,text,hint));
+  const next = previous.catch(() => {}).then(() => handleTurn(conversation,text,hint,spoken));
   turns.set(conversation.id,next);
   return next.finally(() => {
     if (turns.get(conversation.id) === next) turns.delete(conversation.id);
   });
 }
 
-async function handleTurn(conversation, text, hint) {
+async function handleTurn(conversation, text, hint, spoken) {
   if (suppressed(conversation.ndr)) return [];
   voice.finish(conversation,'ended');
   let decision = classify(text, conversation);
+  // A voice transcript may propose a change, but approval must be typed or tapped.
+  if(spoken && decision.type==='confirm'){
+    decision={...decision,type:'propose',summary:conversation.pendingSummary};
+  }
   const canInfer = !conversation.human_takeover && !decision.offTopic &&
     (decision.type==='redirect' || (decision.type==='ask_slot' && text.split(/\s+/).length>2));
   if (decision.type !== 'stop' && (conversation.status === 'resolved' || conversation.closed_by_agent)) return [];
@@ -339,6 +343,7 @@ async function handleTurn(conversation, text, hint) {
   }
   clearReminder(conversation);
   if (conversation.reminder_sent && !conversation.human_takeover) conversation.status = 'active';
+  if(spoken)addTimeline(conversation.awb,'voice.transcript_reviewed',{conversation_id:conversation.id});
   addMessage(conversation, 'customer', text);
   log('message.received', { awb: conversation.awb, characters: text.length });
   if (conversation.human_takeover && decision.type !== 'stop') {
@@ -687,7 +692,7 @@ async function serve(req, res) {
     if (!conversation || conversation.eval_mode) return json(res, 404, { error: 'Conversation not found' });
     const body = await readBody(req);
     if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
-    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim(),body.slot_hint) });
+    return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim(),body.slot_hint,body.voice===true) });
   }
   if (req.method === 'POST' && pathname === '/api/eval/conversations') {
     if (!EVAL_ENABLED) return json(res, 404, { error: 'Evaluation routes are disabled' });

@@ -164,6 +164,7 @@ function render() {
   receipt.textContent = receipt.hidden ? '' : (conversation.demo ? 'Simulated change · ' : 'Confirmed · ') + conversation.summary;
   if(closed || conversation.ringing)resetNote();
   showChoices(closed);
+  speechTools.update(conversation);
   document.querySelector('#customer-status').classList.toggle('closed', closed);
   document.querySelector('#chat-input').disabled = closed;
   form.querySelector('button[type=submit]').disabled = closed || sending;
@@ -239,11 +240,19 @@ async function load() {
   render();
 }
 
-form.addEventListener('submit', async (event) => {
+form.addEventListener('submit',event=>{
   event.preventDefault();
-  const text = input.value.trim();
+  sendMessage(input.value.trim());
+});
+async function sendMessage(text,voice=false){
   if (!text || sending || !conversation || input.disabled) return;
-  if (standalone) return practiceSend(text);
+  if(!voice)resetNote();
+  speechTools.stop();
+  if (standalone) {
+    practiceSend(text,voice);
+    if(voice)speechTools.reply(conversation);
+    return;
+  }
   sending = true;
   revision++;
   form.querySelector('button[type=submit]').disabled = true;
@@ -258,12 +267,13 @@ form.addEventListener('submit', async (event) => {
   try {
     const slot_hint=await deviceSlot.infer(text,conversation);
     const response = await fetch('/api/chat/' + encodeURIComponent(conversationId) + '/messages', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, slot_hint })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, slot_hint, voice })
     });
     if (!response.ok) throw new Error('Unable to send. Check the chat before retrying.');
     input.disabled = false;
     statusLine.textContent = '';
     await load();
+    if(voice)speechTools.reply(conversation);
   } catch (error) {
     input.disabled = false;
     input.value = text;
@@ -274,7 +284,7 @@ form.addEventListener('submit', async (event) => {
     form.querySelector('button[type=submit]').disabled = input.disabled;
     if (!input.disabled) input.focus();
   }
-});
+}
 
 const resetNote=enableVoiceNotes();
 if (standalone) {

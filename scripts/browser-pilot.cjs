@@ -73,7 +73,8 @@ async function run(){
     await wait(700);
     await chat.getByRole('button',{name:'Stop recording'}).click();
     await chat.locator('#note-preview').waitFor();
-    await chat.getByRole('button',{name:'Send voice note'}).click();
+    chat.once('dialog',dialog=>dialog.accept());
+    await chat.getByRole('button',{name:'Send audio to desk'}).click();
     await chat.locator('.customer audio').waitFor();
     await desk.bringToFront();
     const clip=desk.locator('.customer audio');

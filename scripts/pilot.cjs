@@ -69,6 +69,12 @@ async function run(){
     assert.equal((await guest(two,'metrics')).resolved,0);
     assert.equal((await api('metrics')).resolved,0);
     assert.equal(writes.size,0);
+    await api('chat/'+samples[1].id+'/messages',{voice:true,text:'Bhaiya kal shaam ko delivery kar dena'});
+    const spoken=(await api('chat/'+samples[1].id)).conversation;
+    assert.equal(spoken.human,false);
+    assert.equal(spoken.language,'hinglish');
+    assert.equal(spoken.pending,true);
+    assert.match(spoken.messages.at(-1).text,/evening/i);
     const demo = await fetch('http://127.0.0.1:3292/api/demo/chat',{method:'POST'});
     assert.equal(demo.status,200);
     const path='chat/'+(await demo.json()).conversation_id;
@@ -91,6 +97,9 @@ async function run(){
     await api('conversations/'+id('A')+'/resume',{});
     assert.equal((await api('chat/'+id('A'))).conversation.pending,true);
     assert.equal(writes.size,0);
+    await api('chat/'+id('A')+'/messages',{text:'yes',voice:true});
+    assert.equal(writes.size,0);
+    assert.equal((await api('chat/'+id('A'))).conversation.pending,true);
     await Promise.all([send('A','yes'),send('A','yes')]);
     assert.equal(attempts,2);
     assert.deepEqual([...writes.values()],['/v1/shipments/A/reattempt']);

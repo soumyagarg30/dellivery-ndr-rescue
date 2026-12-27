@@ -41,7 +41,7 @@ const speechTools=(()=>{
     if(!message || message.role!=='agent' || !message.text || document.hidden)return;
     const synth=window.speechSynthesis;
     const lang=/[஀-௿]/u.test(message.text)?'ta':/[ऀ-ॿ]/u.test(message.text)?'hi':
-      language==='hinglish'?'en':'en';
+      'en';
     const voices=synth?.getVoices().filter(v=>v.localService && v.lang.toLowerCase().startsWith(lang))||[];
     const voice=voices.find(v=>/[-_]in$/i.test(v.lang)) || voices[0];
     if(!voice){

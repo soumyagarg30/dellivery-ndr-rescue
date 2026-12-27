@@ -5,6 +5,11 @@ function enableVoiceNotes() {
   const audio=document.querySelector('#note-preview');
   const send=document.querySelector('#send-note');
   const stop=document.querySelector('#stop-note');
+  const review=document.querySelector('#review-note');
+  const transcript=document.querySelector('#transcript');
+  const language=document.querySelector('#voice-language');
+  const use=document.querySelector('#use-transcript');
+  const retry=document.querySelector('#retry-note');
   let recording,stream,tick,url,blob,version=0;
   function release(){
     clearInterval(tick);
@@ -13,6 +18,11 @@ function enableVoiceNotes() {
   }
   function reset(){
     version++;
+    speechTools.cancel();
+    transcript.value='';
+    review.hidden=true;
+    use.disabled=true;
+    retry.disabled=false;
     if(recording?.state==='recording')recording.stop();
     release();
     if(url)URL.revokeObjectURL(url);
@@ -21,11 +31,43 @@ function enableVoiceNotes() {
     mic.disabled=false;
     blob=recording=url=null;
   }
+  async function recognize(){
+    const id=++version;
+    speechTools.cancel();
+    transcript.value='';
+    retry.disabled=use.disabled=true;
+    info.textContent='Preparing audio…';
+    try{
+      const text=await speechTools.transcribe(blob,language.value,msg=>info.textContent=msg,()=>version===id);
+      if(id!==version)return;
+      transcript.value=text;
+      use.disabled=!text;
+      info.textContent=text?'Check what you said. Only this text goes to the chat.':'No clear speech. Try again or type below.';
+    }catch{
+      if(id===version)info.textContent='Couldn’t transcribe here. Check your connection, retry or type below.';
+    }finally{if(id===version)retry.disabled=false;}
+  }
+  retry.onclick=language.onchange=recognize;
+  transcript.oninput=()=>{
+    version++;
+    speechTools.cancel();
+    retry.disabled=false;
+    use.disabled=!transcript.value.trim();
+    info.textContent='Review before sending. The recording stays on this device.';
+  };
+  use.onclick=()=>{
+    const text=transcript.value.trim();
+    if(!text || sending || input.disabled)return;
+    reset();
+    sendMessage(text,true);
+  };
   document.querySelector('#cancel-note').onclick=reset;
   window.addEventListener('pagehide',reset);
   stop.onclick=()=>{if(recording?.state==='recording')recording.stop();};
   mic.onclick=async()=>{
     if(!conversation || sending || input.disabled)return;
+    if(input.value.trim()){statusLine.textContent='Send or clear your draft before recording.';return;}
+    speechTools.stop();
     reset();
     const id=version;
     tray.hidden=false;
@@ -47,9 +89,10 @@ function enableVoiceNotes() {
         if(!blob.size || blob.size>510000){info.textContent='Try a shorter note.';return;}
         audio.src=url=URL.createObjectURL(blob);
         audio.hidden=false;
-        send.hidden=standalone;
-        info.textContent=standalone?'Practice playback only.':conversation.demo&&!conversation.pilot&&!conversation.visitor?
-          'Demo only · Use fictional details.':'Send to the delivery team for review. Audio expires in 30 minutes.';
+        send.hidden=standalone || (conversation.demo && !conversation.pilot && !conversation.visitor);
+        review.hidden=false;
+        language.value=({ta:'tamil',hi:'hindi'})[conversation.language] || 'auto';
+        recognize();
       };
       recording.start();
       stop.hidden=false;
@@ -66,8 +109,10 @@ function enableVoiceNotes() {
   };
   send.onclick=async()=>{
     if(!blob || sending || input.disabled)return;
-    const id=version;
-    send.disabled=true;
+    if(!confirm('Share this recording with the delivery desk for human review? Audio expires in 30 minutes.'))return;
+    speechTools.cancel();
+    const id=++version;
+    send.disabled=use.disabled=retry.disabled=language.disabled=transcript.disabled=true;
     try{
       const data=await new Promise((resolve,reject)=>{
         const reader=new FileReader();
@@ -83,7 +128,7 @@ function enableVoiceNotes() {
       reset();
       await load();
     }catch{info.textContent='Check the chat before retrying, or send text instead.';}
-    finally{send.disabled=false;}
+    finally{send.disabled=use.disabled=retry.disabled=language.disabled=transcript.disabled=false;}
   };
   return reset;
 }
