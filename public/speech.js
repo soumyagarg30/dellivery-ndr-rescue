@@ -13,15 +13,20 @@ const speechTools=(()=>{
     const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
     if(!valid())throw Error('Cancelled');
     const samples=decoded.getChannelData(0).slice(0,16000*30);
+    let peak=0;
+    for(const s of samples)peak=Math.max(peak,Math.abs(s));
+    if(peak<0.008)return '';
+    const gain=Math.min(6,0.85/peak);
+    if(gain>1)for(let i=0;i<samples.length;i++)samples[i]*=gain;
     let voiced=0;
     for(const s of samples)if(Math.abs(s)>0.008)voiced++;
     if(voiced<800 || samples.length<4000)return '';
     cancel();
-    progress('Loading Whisper on this device · about 55 MB the first time');
-    worker ||= new Worker(new URL('whisper.js',location.href),{type:'module'});
+    progress('Loading Whisper on this device · about 270 MB the first time');
+    worker ||= new Worker(new URL('whisper.js?v=small1',location.href),{type:'module'});
     const id=++request;
     return new Promise((resolve,reject)=>{
-      job={reject,timer:setTimeout(cancel,120000)};
+      job={reject,timer:setTimeout(cancel,180000)};
       worker.onerror=cancel;
       worker.onmessage=({data})=>{
         if(data.id!==id || !job)return;

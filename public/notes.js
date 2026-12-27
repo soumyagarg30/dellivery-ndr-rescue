@@ -38,7 +38,9 @@ function enableVoiceNotes() {
     retry.disabled=use.disabled=true;
     info.textContent='Preparing audio…';
     try{
-      const text=await speechTools.transcribe(blob,language.value,msg=>info.textContent=msg,()=>version===id);
+      const preferred=({ta:'tamil',hi:'hindi',hinglish:'hindi',en:'english'})[conversation.language];
+      const lang=language.value==='chat'?(preferred||'auto'):language.value;
+      const text=await speechTools.transcribe(blob,lang,msg=>info.textContent=msg,()=>version===id);
       if(id!==version)return;
       transcript.value=text;
       use.disabled=!text;
@@ -47,7 +49,8 @@ function enableVoiceNotes() {
       if(id===version)info.textContent='Couldn’t transcribe here. Check your connection, retry or type below.';
     }finally{if(id===version)retry.disabled=false;}
   }
-  retry.onclick=language.onchange=recognize;
+  retry.onclick=recognize;
+  language.onchange=()=>{if(blob && !review.hidden)recognize();};
   transcript.oninput=()=>{
     version++;
     speechTools.cancel();
@@ -75,7 +78,7 @@ function enableVoiceNotes() {
     info.textContent='Allow microphone access. Review before sending.';
     try{
       if(!standalone && voiceUI.busy())throw Error();
-      const media=await navigator.mediaDevices.getUserMedia({audio:true});
+      const media=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,noiseSuppression:true,echoCancellation:true,autoGainControl:true}});
       if(id!==version)return media.getTracks().forEach(t=>t.stop());
       stream=media;
       const chunks=[];
@@ -92,7 +95,6 @@ function enableVoiceNotes() {
         send.hidden=standalone || (conversation.demo && !conversation.pilot && !conversation.visitor);
         review.hidden=false;
         use.textContent=conversation.human?'Send text to support':'Send transcript';
-        language.value=({ta:'tamil',hi:'hindi'})[conversation.language] || 'auto';
         recognize();
       };
       recording.start();

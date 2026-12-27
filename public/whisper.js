@@ -5,8 +5,8 @@ async function initialize(){
   env.allowLocalModels=false;
   env.backends.onnx.wasm.numThreads=1;
   env.backends.onnx.wasm.proxy=false;
-  return pipeline('automatic-speech-recognition','Xenova/whisper-base',{
-    device:'wasm', dtype:'q8', revision:'64da57285918e20ea79ea5c88eed7197933abaa8'
+  return pipeline('automatic-speech-recognition','Xenova/whisper-small',{
+    device:'wasm', dtype:'q8', revision:'2d67713f236afa48a18992566e7647f6ca848e13'
   });
 }
 self.onmessage=async({data:{id,samples,language}})=>{

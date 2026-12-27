@@ -43,8 +43,16 @@
     <div id="receipt" hidden></div>
     <div id="replies" aria-label="Suggested replies"></div>
     <div class="speech-options">
+        <label for="voice-language">Mic</label>
+        <select id="voice-language">
+          <option value="chat">Chat language</option>
+          <option value="auto">Detect language</option>
+          <option value="english">English</option>
+          <option value="hindi">हिन्दी / Hinglish</option>
+          <option value="tamil">தமிழ்</option>
+        </select>
       <button type="button" id="speak-reply" hidden>Listen</button>
-      <label><input type="checkbox" id="read-aloud" checked> Read replies to voice aloud</label>
+      <label><input type="checkbox" id="read-aloud" checked> Read replies aloud</label>
     </div>
     <div id="customer-status" role="status"></div>
     <div id="note-tray" hidden>
@@ -52,13 +60,6 @@
       <audio id="note-preview" controls hidden></audio>
       <button id="stop-note" hidden>Stop recording</button>
       <div id="review-note" hidden>
-        <label for="voice-language">Speech language</label>
-        <select id="voice-language">
-          <option value="auto">Auto · Hinglish</option>
-          <option value="english">English</option>
-          <option value="hindi">हिन्दी</option>
-          <option value="tamil">தமிழ்</option>
-        </select>
         <textarea id="transcript" rows="2" maxlength="2000" aria-label="Voice transcript" placeholder="Review or type what you said"></textarea>
         <button id="use-transcript" disabled>Send transcript</button>
         <button id="retry-note">Transcribe again</button>

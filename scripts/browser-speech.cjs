@@ -22,25 +22,27 @@ async function run(){
     await page.locator('#chat-input:enabled').waitFor();
     await page.locator('#shipment-id').filter({hasText:'DEMO-'}).waitFor();
     // Chrome supplies synthetic speech to the real microphone/MediaRecorder path.
+    await page.locator("#voice-language").selectOption("english");
     await page.locator('#record-note').click();
     await page.locator('#stop-note').waitFor();
     await new Promise(resolve=>setTimeout(resolve,3400));
     await page.locator('#stop-note').click();
     await page.waitForFunction(()=>document.querySelector('#transcript').value.length>0 ||
-      /Couldn’t|No clear/.test(document.querySelector('#note-status').textContent),null,{timeout:135000});
+      /Couldn’t|No clear/.test(document.querySelector('#note-status').textContent),null,{timeout:195000});
     const transcript=await page.locator('#transcript').inputValue();
     console.log('Synthetic microphone transcript:',transcript,await page.locator('#note-status').textContent());
+    assert.equal(await page.locator("#voice-language").inputValue(),"english");
     assert.match(transcript,/tomorrow evening/i);
     await page.locator('#use-transcript').click();
     await page.locator('.bubble.agent').filter({hasText:/evening/i}).waitFor();
     await page.getByRole('button',{name:'Yes',exact:true}).waitFor();
     assert.equal(uploaded,false);
     console.log('Whisper transcribed the request. Agent proposed evening without an audio upload.');
-    for(const size of ['tiny','base']){
+    for(const size of ['tiny','small']){
       if(size==='tiny'){
         await page.route('**/whisper.js*',route=>route.fulfill({contentType:'text/javascript',
-          body:fs.readFileSync('public/whisper.js','utf8').replace('whisper-base','whisper-tiny')
-            .replace('64da57285918e20ea79ea5c88eed7197933abaa8','5332fcc35e32a33b86612b9a57a89be7906102b1')}));
+          body:fs.readFileSync('public/whisper.js','utf8').replace('whisper-small','whisper-tiny')
+            .replace('2d67713f236afa48a18992566e7647f6ca848e13','5332fcc35e32a33b86612b9a57a89be7906102b1')}));
       }else await page.unroute('**/whisper.js*');
       await page.reload();
       for(const [voice,language] of [['Rishi','english'],['Lekha','hindi'],['Vani','tamil']]){
