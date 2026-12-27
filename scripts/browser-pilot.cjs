@@ -50,7 +50,8 @@ async function run(){
     await chat.goto(base+'/chat.html');
     await chat.locator('#pick-language').selectOption('ta');
     await chat.locator('#shipments a').first().click();
-    await chat.locator('.bubble.agent').waitFor();
+    await chat.locator('.bubble.agent').nth(1).waitFor();
+    assert.equal(await chat.locator('.bubble.agent').count(),2);
     assert.match(await chat.locator('.bubble.agent').first().textContent(),/[஀-௿]/);
     await desk.bringToFront();
     await desk.locator('[data-awb="TEST-1"]').click();
