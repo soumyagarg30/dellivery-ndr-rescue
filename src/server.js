@@ -1,5 +1,6 @@
 const http = require('node:http');
 const voice = require('./voice');
+const clips = require('./clips');
 const recovery = require('./recovery');
 const deviceSlot = require('../public/device');
 const {policyFor,costPerChange} = require('./policy');
@@ -80,10 +81,24 @@ function addMessage(conversation, role, text) {
   return message;
 }
 
+const sandboxCalls=process.env.LOCAL_PILOT==='true' ||
+  (process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/+$/,'')==='https://d2fx6o52qv8n2b.cloudfront.net';
+const reminderDelay=Number(process.env.REMINDER_DELAY_MS || 4 * 60 * 60 * 1000);
+function callInfo(c) {
+  const blocked=suppressed(c.ndr)||c.closed_by_agent||c.outcome||c.eval_mode||c.status==='resolved';
+  const busy=voice.active(c.id);
+  const can_call=!blocked&&!busy&&voice.eligible(c);
+  const can_test_call=!blocked&&!busy&&sandboxCalls&&c.key_source==='server';
+  const reminder_due=reminderTimers.has(c.id)?Date.parse(c.created_at)+reminderDelay:null;
+  const reason=blocked?'Conversation closed':busy?'Call in progress':c.voice_attempted?'Follow-up call already attempted':
+    c.human_takeover?'Human support active':c.messages.some(m=>m.role==='customer')?'Customer replied':
+    can_call?'Eligible for one follow-up call':reminder_due?'Waiting for a reply':'No reminder scheduled';
+  return {can_call,can_test_call,reminder_due,call_reason:reason};
+}
 function scheduleReminder(conversation) {
   if (conversation.messages.some(message => message.role === 'customer')) return;
   clearReminder(conversation);
-  const delay = Number(process.env.REMINDER_DELAY_MS || 4 * 60 * 60 * 1000);
+  const delay = reminderDelay;
   if (!Number.isFinite(delay) || delay < 0) return;
   const timer = setTimeout(() => {
     reminderTimers.delete(conversation.id);
@@ -355,12 +370,14 @@ async function handleTurn(conversation, text, hint) {
         reply = copy.redirect;
         break;
       case 'stop': {
+        clips.purge(conversation.id);
         const record = {at:new Date().toISOString(), conversation_id:conversation.id};
         state.optOuts[conversation.awb] = record;
         const contact = customerKey(conversation.ndr);
         if (contact) state.optOuts[contact] = record;
         for (const other of byAwb.values()) {
           if (other !== conversation && suppressed(other.ndr) && !other.closed_by_agent) {
+            clips.purge(other.id);
             voice.finish(other,'ended');
             clearReminder(other);
             other.closed_by_agent = true;
@@ -550,7 +567,38 @@ async function serve(req, res) {
     const id = url.searchParams.get('id');
     const conversation = findConversation(id);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
-    return json(res, 200, { conversation: { ...conversation, can_call:voice.eligible(conversation) && !suppressed(conversation.ndr), tms_api_key: undefined }, timeline: state.timelines[conversation.awb] || [] });
+    return json(res, 200, { conversation: { ...conversation, ...callInfo(conversation), tms_api_key: undefined }, timeline: state.timelines[conversation.awb] || [] });
+  }
+  const notePath=pathname.match(/^\/api\/chat\/([^/]+)\/notes(?:\/([a-f0-9-]+))?$/);
+  if(notePath){
+    const data=req.method==='POST'?await readBody(req):null;
+    const c=findConversation(notePath[1]);
+    if(!c || c.eval_mode || suppressed(c.ndr))return json(res,404,{error:'Unavailable'});
+    if(req.method==='GET'){
+      const clip=clips.get(c.id,notePath[2]);
+      if(!clip)return json(res,404,{error:'Voice note expired'});
+      res.writeHead(200,{'Content-Type':clip.type,'Content-Length':clip.bytes.length,
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+      return res.end(clip.bytes);
+    }
+    if(req.method!=='POST'||notePath[2]||c.closed_by_agent||c.outcome||turns.has(c.id)||voice.active(c.id))
+      return json(res,409,{error:'Voice recording unavailable right now.'});
+    const clip=clips.put(c,data);
+    if(!clip)return json(res,400,{error:'Recording unsupported or voice-note limit reached. Use text instead.'});
+    clearReminder(c);
+    c.pendingAction=c.pendingPayload=c.pendingSummary=null;
+    batch(()=>{
+      const message=addMessage(c,'customer','Voice note');
+      message.clip=clip;
+      if(c.key_source!=='demo'){
+        c.human_takeover=true;
+        c.status='needs_ops';
+      }
+      addTimeline(c.awb,'voice.note_received',{conversation_id:c.id});
+      addMessage(c,'agent',c.key_source==='demo'?'Practice recording only. Type your request to continue.':
+        ({hi:'आपका वॉइस मैसेज टीम के लिए दर्ज है।',ta:'உங்கள் குரல் செய்தி குழுவுக்கு அனுப்பப்பட்டது.',hinglish:'Voice note team ko bhej diya hai.'})[c.language] || 'Your voice note is with the delivery team for review.');
+    });
+    return json(res,200,{ok:true});
   }
   const voicePath = pathname.match(/^\/api\/(chat|conversations)\/([^/]+)\/voice$/);
   if (voicePath && ['GET','POST'].includes(req.method)) {
@@ -558,7 +606,7 @@ async function serve(req, res) {
     const c = findConversation(voicePath[2]);
     if (!c || c.eval_mode || suppressed(c.ndr) || c.closed_by_agent || c.outcome)
       return json(res,404,{error:'Call unavailable'});
-    const result = voice.signal(c,voicePath[1]==='conversations',body,addTimeline);
+    const result = voice.signal(c,voicePath[1]==='conversations',body,addTimeline,sandboxCalls);
     return json(res,result.error?409:200,result);
   }
   const customerChat = pathname.match(/^\/api\/chat\/([^/]+)$/);
@@ -630,11 +678,54 @@ async function serve(req, res) {
     if (typeof body.text !== 'string' || !body.text.trim()) return json(res, 400, { error: 'text is required' });
     return json(res, 200, { messages: await respondToMessage(conversation, body.text.trim()) });
   }
+  const resumePath=pathname.match(/^\/api\/conversations\/([^/]+)\/resume$/);
+  if(req.method==='POST' && resumePath){
+    const c=findConversation(resumePath[1]);
+    if(!c || c.eval_mode || !c.human_takeover || c.closed_by_agent || suppressed(c.ndr) ||
+       c.outcome || c.status==='resolved' || turns.has(c.id) || voice.active(c.id))
+      return json(res,409,{error:'Cannot resume this conversation right now.'});
+    const last=c.messages.at(-1);
+    c.pendingAction=c.pendingPayload=c.pendingSummary=null;
+    c.human_takeover=false;
+    c.status='active';
+    c.paused=false;
+    c.slotDraft=c.addressDraft=null;
+    c.misses=0;
+    c.last_model=null;
+    const copy=copyFor(c.language);
+    const back={en:'The delivery assistant is back.',hi:'डिलीवरी सहायक वापस आ गया है।',hinglish:'Delivery assistant wapas aa gaya hai.',ta:'டெலிவரி உதவியாளர் மீண்டும் வந்துள்ளார்.'};
+    const policy=policyFor(c.ndr.brand);
+    let prompt=c.ndr.reason_code==='COD_NOT_READY' && !policy.actions.includes('prepaid') ?
+      copy.askSlot : copy.greeting[c.ndr.reason_code] || copy.redirect;
+    // Only re-propose an explicit request, never replay an approval or a write.
+    if(last?.role==='customer' && !last.clip && !positive(last.text)){
+      const draft={...c,slotDraft:null,addressDraft:null,messages:[]};
+      const d=classify(last.text,draft);
+      if(d.type==='propose' && ['reattempt','address_update'].includes(d.action) && policy.actions.includes(d.action) && policy.languages.includes(d.language)){
+        c.pendingAction=d.action;
+        c.pendingPayload=d.payload;
+        c.pendingSummary=d.summary;
+        prompt=[d.notice,copy.confirm(d.summary)].filter(Boolean).join(' ');
+        addTimeline(c.awb,'outcome.proposed',{action:d.action,conversation_id:c.id});
+      } else if(['ask_address','ask_slot'].includes(d.type)){
+        c.addressDraft=draft.addressDraft;
+        c.slotDraft=draft.slotDraft;
+        prompt=d.prompt || (d.type==='ask_address'?copy.askAddress:copy.askSlot);
+      }
+    }
+    addTimeline(c.awb,'human.resumed',{conversation_id:c.id});
+    addMessage(c,'agent',back[c.language]+' '+prompt);
+    if(!c.reminder_sent)scheduleReminder(c);
+    return json(res,200,{ok:true});
+  }
   const takeoverPath = pathname.match(/^\/api\/conversations\/([^/]+)\/takeover$/);
   if (req.method === 'POST' && takeoverPath) {
     const conversation = findConversation(takeoverPath[1]);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
     if (suppressed(conversation.ndr)) return json(res, 409, { error: 'Opted out' });
+    if(conversation.outcome || conversation.closed_by_agent || conversation.eval_mode || turns.has(conversation.id))
+      return json(res,409,{error:'Conversation unavailable'});
+    conversation.pendingAction=conversation.pendingPayload=conversation.pendingSummary=null;
     conversation.human_takeover = true;
     voice.finish(conversation,'ended');
     conversation.status = 'human_takeover';

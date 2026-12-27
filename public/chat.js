@@ -24,7 +24,7 @@ function showChoices(closed) {
   const labels = prompts[conversation.language] || prompts.en;
   document.documentElement.lang = conversation.language === 'hinglish' ? 'hi-Latn' : conversation.language;
   document.querySelector('#mode').textContent = conversation.human ? labels[10] : conversation.last_model ? conversation.last_model : 'Assistant';
-  form.querySelector('button').textContent = labels[8];
+  form.querySelector('button[type=submit]').textContent = labels[8];
   input.placeholder = labels[7];
   statusLine.textContent = closed ? labels[9] : '';
   form.hidden = closed;
@@ -146,7 +146,7 @@ function render() {
   const heading = {hi:'आपकी डिलीवरी',ta:'உங்கள் டெலிவரி',hinglish:'Aapki delivery'}[conversation.language] || 'Your delivery';
   body.innerHTML = `<div class="intro"><img src="/van.svg" alt="" width="166" height="69"><h1>${heading}</h1></div>` + (conversation.messages || []).map((message) => {
     const role = message.role === 'customer' ? 'customer' : message.role === 'human' ? 'human' : 'agent';
-    return `<div class="bubble ${role}">${escapeText(message.text)}<time>${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time></div>`;
+    return `<div class="bubble ${role}">${escapeText(message.text)}${message.clip ? `<audio controls preload="none" src="/api/chat/${encodeURIComponent(conversationId)}/notes/${encodeURIComponent(message.clip)}"></audio>` : ''}<time>${new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time></div>`;
   }).join('');
   if (conversation.demo && !standalone && !conversation.pilot) document.querySelector('footer').textContent='Demo · Use fictional details only. No real deliveries.';
   if (conversation.pilot) {
@@ -161,10 +161,11 @@ function render() {
   const receipt = document.querySelector('#receipt');
   receipt.hidden = !(closed && conversation.summary && conversation.outcome !== 'opt_out');
   receipt.textContent = receipt.hidden ? '' : (conversation.demo ? 'Simulated change · ' : 'Confirmed · ') + conversation.summary;
+  if(closed || conversation.ringing)resetNote();
   showChoices(closed);
   document.querySelector('#customer-status').classList.toggle('closed', closed);
   document.querySelector('#chat-input').disabled = closed;
-  form.querySelector('button').disabled = closed || sending;
+  form.querySelector('button[type=submit]').disabled = closed || sending;
 }
 
 // A single read-only copy for this tab. Never cache a shipment or resend turns.
@@ -244,7 +245,7 @@ form.addEventListener('submit', async (event) => {
   if (standalone) return practiceSend(text);
   sending = true;
   revision++;
-  form.querySelector('button').disabled = true;
+  form.querySelector('button[type=submit]').disabled = true;
   const pending = document.createElement('div');
   pending.className = 'bubble customer';
   pending.textContent = text;
@@ -269,11 +270,12 @@ form.addEventListener('submit', async (event) => {
   } finally {
     pending.remove();
     sending = false;
-    form.querySelector('button').disabled = input.disabled;
+    form.querySelector('button[type=submit]').disabled = input.disabled;
     if (!input.disabled) input.focus();
   }
 });
 
+const resetNote=enableVoiceNotes();
 if (standalone) {
   practiceSend=startPractice(practiceAgent);
 } else startOnline();

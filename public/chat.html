@@ -43,14 +43,23 @@
     <div id="receipt" hidden></div>
     <div id="replies" aria-label="Suggested replies"></div>
     <div id="customer-status" role="status"></div>
+    <div id="note-tray" hidden>
+      <span id="note-status" role="status"></span>
+      <audio id="note-preview" controls hidden></audio>
+      <button id="stop-note" hidden>Stop recording</button>
+      <button id="send-note" hidden>Send voice note</button>
+      <button id="cancel-note">Cancel</button>
+    </div>
     <form id="chat-form">
       <input id="chat-input" aria-label="Message" maxlength="2000" placeholder="Write a message…" autocomplete="off">
-      <button>Send</button>
+      <button type="button" id="record-note" aria-label="Record voice note" title="Record voice note"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg></button>
+      <button type="submit">Send</button>
     </form>
     <footer>Never share an OTP or PIN. Send STOP to opt out.</footer>
   </main>
   <script src="/device.js" defer></script>
   <script src="/voice.js" defer></script>
+  <script src="/notes.js" defer></script>
   <script src="/chat.js" defer></script>
 </body>
 </html>

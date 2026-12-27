@@ -106,6 +106,17 @@ function renderQueue() {
       <small>${escapeText(row.awb)} · ${escapeText(row.address?.city || row.city || '—')} · ${escapeText(languages[chat?.language || row.customer?.preferred_language || 'en'])}</small></button>`;
   }).join('') || '<p class="empty">No shipments match these filters.</p>';
 }
+function updateCallInfo(){
+  const label=$('#call-info');
+  const c=activeConversation;
+  if(!label || !c)return;
+  const seconds=Math.max(0,Math.ceil((c.reminder_due-Date.now())/1000));
+  const time=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+  label.textContent=[c.call_reason || 'Checking call availability…',c.reminder_due?'Reminder in '+time:'',
+    c.can_test_call&&!c.can_call?'Sandbox test available now · Open Customer chat first':''].filter(Boolean).join(' · ');
+}
+setInterval(updateCallInfo,1000);
+
 function renderConversation(conversation, timeline = []) {
   activeConversation = conversation;
   panel.dataset.timelineId = timeline.length ? conversation.id : '';
@@ -114,15 +125,23 @@ function renderConversation(conversation, timeline = []) {
   const result = {reattempt:'Reattempt scheduled',address_update:'Address updated',prepaid:'Prepaid requested',rto:'Return confirmed',opt_out:'Opted out'}[conversation.outcome];
   const closed = conversation.status === 'resolved' || conversation.closed_by_agent;
   $('#conversation-panel').innerHTML = `<div class="chat-head"><div class="chat-person"><div><strong>${escapeText(customerName)}</strong><small>${escapeText(conversation.awb)} · ${escapeText(conversation.language || 'en')}</small></div></div>
-    <div class="chat-actions">${conversation.can_call ? '<button class="small-button" id="call-customer">Voice call</button>' : ''}<a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Desk connected' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
+    <div class="chat-actions"><button class="small-button" id="call-customer">Voice call</button><a class="small-button" href="/chat.html?id=${encodeURIComponent(conversation.id)}" target="_blank" rel="noopener">Customer chat ↗</a><button class="small-button" id="takeover-button">${takeover ? 'Resume AI assistant' : 'Take over'}</button><button class="small-button" id="close-chat">Close</button></div></div>
     <div class="chat-meta"><span>Brand <b>${escapeText(conversation.ndr?.brand || '—')}</b></span><span>Reason <b>${escapeText(reasonLabel(conversation.ndr?.reason_code))}</b></span><span>Status <b>${escapeText(reasonLabel(conversation.status))}</b></span></div>
+    <div id="call-info"></div>
     ${result ? `<div class="outcome"><strong>${source==='pilot'?'Simulated · ':''}${result}</strong> ${conversation.outcome==='opt_out'?'':escapeText(conversation.pendingSummary || '')}</div>` : ''}
-    <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
+    <div class="chat-body" id="chat-body"><div class="chat-date">${escapeText(conversation.awb)}</div>${(conversation.messages || []).map((message) => `<div class="bubble ${escapeText(message.role)}">${escapeText(message.text)}${message.clip ? `<audio controls preload="none" src="/api/chat/${encodeURIComponent(conversation.id)}/notes/${encodeURIComponent(message.clip)}"></audio>` : ''}<time>${timeLabel(message.at)}</time></div>`).join('')}</div>
     <form class="chat-composer" id="chat-form"><input id="chat-input" placeholder="Reply to customer…" autocomplete="off"><button class="send-button">Send reply</button></form>
     <details class="timeline"><summary>Shipment timeline · ${(timeline || []).length} events</summary>${(timeline || []).slice().reverse().map((item) => `<div class="timeline-item"><b>${escapeText(reasonLabel(item.type))}</b>${escapeText(item.type==='pincode.checked' ? (item.serviceable ? 'Serviceable' : 'Outside delivery area') : item.action || item.reason_code || item.reason || '')}<time> · ${timeLabel(item.at)}</time></div>`).join('')}</details>`;
-  if ($('#call-customer')) $('#call-customer').onclick=()=>voiceUI.dial(conversation.id);
+  updateCallInfo();
+  $('#call-customer').disabled=!(conversation.can_call || conversation.can_test_call);
+  $('#call-customer').onclick=()=>{
+    if(voiceUI.busy())return alert('End your current call first.');
+    const test=!conversation.can_call;
+    if(test && !confirm('Start a sandbox test call? Open Customer chat in another tab first. Only that browser chat will ring.'))return;
+    voiceUI.dial(conversation.id,test);
+  };
   if (closed || !takeover) $('#chat-form').style.display = 'none';
-  $('#takeover-button').disabled = closed || takeover;
+  $('#takeover-button').disabled = closed;
   $('#chat-body').scrollTop = $('#chat-body').scrollHeight;
   $('#close-chat').onclick = () => {
     activeConversation = selectedNdr = null;
@@ -132,7 +151,7 @@ function renderConversation(conversation, timeline = []) {
   };
   $('#takeover-button').onclick = async () => {
     try {
-      if (!activeConversation.human_takeover) await api(`/api/conversations/${activeConversation.id}/takeover`, { method: 'POST' });
+      await api(`/api/conversations/${conversation.id}/${takeover?'resume':'takeover'}`, { method: 'POST' });
       await openConversation(activeConversation.id);
     } catch (error) { alert(error.message); }
   };

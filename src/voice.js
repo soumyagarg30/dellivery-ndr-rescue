@@ -12,7 +12,7 @@ function finish(c, reason) {
   calls.delete(c.id);
   call.record(c.awb,'voice.'+reason,{conversation_id:c.id});
 }
-function signal(c, desk, body, record) {
+function signal(c, desk, body, record, sandbox=false) {
   const call = calls.get(c.id);
   const invalid = {error:'Call unavailable'};
   if (body == null) return call ? {state:call.answer?'answered':'ringing',sdp:desk?call.answer:call.offer} : {state:'idle'};
@@ -23,10 +23,12 @@ function signal(c, desk, body, record) {
   const sdp=body.sdp;
   if (typeof sdp!=='string' || sdp.length>24000 || !sdp.startsWith('v=0') ||
       !/^m=audio /m.test(sdp) || /^m=(?!audio )/m.test(sdp)) return invalid;
-  if (desk && body.action==='offer' && !call && eligible(c)) {
-    c.voice_attempted=true;
+  const test=body.test===true;
+  const allowed=test ? sandbox && c.key_source==='server' && !c.closed_by_agent && !c.outcome && !c.eval_mode : eligible(c);
+  if (desk && body.action==='offer' && !call && allowed) {
+    if(!test)c.voice_attempted=true;
     calls.set(c.id,{offer:sdp,record,timer:setTimeout(()=>finish(c,'missed'),45000).unref()});
-    record(c.awb,'voice.ringing',{conversation_id:c.id});
+    record(c.awb,test?'voice.test_started':'voice.ringing',{conversation_id:c.id});
     return {state:'ringing'};
   }
   if (!desk && body.action==='answer' && call && !call.answer) {
@@ -38,4 +40,4 @@ function signal(c, desk, body, record) {
   }
   return invalid;
 }
-module.exports={eligible,signal,finish,ringing:id=>calls.has(id) && !calls.get(id).answer};
+module.exports={active:id=>calls.has(id),eligible,signal,finish,ringing:id=>calls.has(id) && !calls.get(id).answer};

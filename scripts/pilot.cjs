@@ -53,7 +53,14 @@ async function run(){
     assert.equal(conversations.length,3);
     const id = awb => conversations.find(c=>c.awb===awb).id;
     const send = (awb,text) => api('chat/'+id(awb)+'/messages',{text});
+    const info=(await api('conversations/detail?id='+id('A'))).conversation;
+    assert.ok(info.reminder_due>Date.now());
+    assert.equal(info.can_test_call,false);
+    await api('conversations/'+id('A')+'/takeover',{});
     await send('A','tomorrow morning');
+    await api('conversations/'+id('A')+'/resume',{});
+    assert.equal((await api('chat/'+id('A'))).conversation.pending,true);
+    assert.equal(writes.size,0);
     await Promise.all([send('A','yes'),send('A','yes')]);
     assert.equal(attempts,2);
     assert.deepEqual([...writes.values()],['/v1/shipments/A/reattempt']);

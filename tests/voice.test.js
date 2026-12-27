@@ -32,3 +32,26 @@ test('postal codes in Hindi and Tamil digits retain reply language',()=>{
     assert.equal(result.language,lang);
   }
 });
+test('an immediate test call needs desk access and a sandbox, and preserves the follow-up',()=>{
+  const c={...chat(),status:'active',reminder_sent:false};
+  const request={...offer,test:true};
+  const send=(desk,sandbox)=>voice.signal(c,desk,request,()=>{},sandbox);
+  assert.ok(send(true,false).error);
+  assert.ok(send(false,true).error);
+  assert.equal(send(true,true).state,'ringing');
+  assert.equal(!!c.voice_attempted,false);
+  voice.finish(c,'ended');
+  c.outcome='opt_out';
+  assert.ok(send(true,true).error);
+});
+test('notes are restricted to the owning chat and can be purged on STOP',()=>{
+  const clips=require('../src/clips');
+  const c=chat();
+  const data=Buffer.concat([Buffer.from('1a45dfa3','hex'),Buffer.alloc(60)]).toString('base64');
+  assert.equal(clips.put(c,{type:'text/html',data}),undefined);
+  const id=clips.put(c,{type:'audio/webm',data});
+  assert.ok(clips.get(c.id,id));
+  assert.equal(clips.get('other',id),null);
+  clips.purge(c.id);
+  assert.equal(clips.get(c.id,id),null);
+});

@@ -94,3 +94,7 @@ dialog p,dialog label,dialog input{display:block;margin:14px 0;width:100%}
 
 #voice-bar:not([hidden]){position:fixed;z-index:10;top:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:95vw;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;background:#164939;color:white;padding:12px 18px;border-radius:14px;box-shadow:0 6px 20px #18362b33}
 #voice-bar button{font:inherit;cursor:pointer;padding:6px 12px;color:#163d34;background:#f5f7ef;border:0;border-radius:9px}
+#call-info{padding:8px 22px;font-size:13px;color:#436453;background:#edf3eb;font-variant-numeric:tabular-nums}
+#call-customer:not(:disabled){background:#174b3e;color:white;border-color:#174b3e}
+#call-customer:disabled{opacity:.6;cursor:not-allowed}
+.bubble audio{display:block;margin-top:6px;max-width:100%;width:220px}

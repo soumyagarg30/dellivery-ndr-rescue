@@ -57,7 +57,7 @@ const voiceUI = (() => {
       if(active===call)call.timer=setTimeout(()=>poll(call),1500);
     } catch {end(call,true,'Call disconnected. Continue in chat.');}
   }
-  async function connect(id,desk) {
+  async function connect(id,desk,test=false) {
     if(active)return;
     const call=active={id,desk};
     controls(call,'Allow microphone access to speak');
@@ -92,7 +92,7 @@ const voiceUI = (() => {
       });
       if(active!==call)return;
       controls(call,desk?'Calling customer…':'Connecting…');
-      await signal(call,{action:desk?'offer':'answer',sdp:pc.localDescription.sdp});
+      await signal(call,{test,action:desk?'offer':'answer',sdp:pc.localDescription.sdp});
       call.sent=true;
       if(active!==call)return signal(call,{action:'end'}).catch(()=>{});
       poll(call);
@@ -111,5 +111,5 @@ const voiceUI = (() => {
       signal({id:c.id},{action:'end'}).catch(()=>{});
     }});
   }
-  return {incoming,dial:id=>connect(id,true)};
+  return {incoming,dial:(id,test)=>connect(id,true,test),busy:()=>!!active};
 })();
