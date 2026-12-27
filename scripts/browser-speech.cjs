@@ -36,6 +36,24 @@ async function run(){
     await page.getByRole('button',{name:'Yes',exact:true}).waitFor();
     assert.equal(uploaded,false);
     console.log('Whisper transcribed the request. Agent proposed evening without an audio upload.');
+    for(const size of ['tiny','base']){
+      if(size==='tiny'){
+        await page.route('**/whisper.js*',route=>route.fulfill({contentType:'text/javascript',
+          body:fs.readFileSync('public/whisper.js','utf8').replace('whisper-base','whisper-tiny')
+            .replace('64da57285918e20ea79ea5c88eed7197933abaa8','5332fcc35e32a33b86612b9a57a89be7906102b1')}));
+      }else await page.unroute('**/whisper.js*');
+      await page.reload();
+      for(const [voice,language] of [['Rishi','english'],['Lekha','hindi'],['Vani','tamil']]){
+        const wav=fs.readFileSync('tests/fixtures/'+voice+'.wav').toString('base64');
+        for(const lang of ['auto',language]){
+          const text=await page.evaluate(async({wav,lang})=>{
+            const blob=new Blob([Uint8Array.from(atob(wav),c=>c.charCodeAt(0))],{type:'audio/wav'});
+            return speechTools.transcribe(blob,lang,()=>{},()=>true);
+          },{wav,lang});
+          console.log('Fixture',size,voice,lang,text);
+        }
+      }
+    }
   }finally{
     app.kill();
     await browser?.close();
