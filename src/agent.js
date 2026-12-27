@@ -310,6 +310,9 @@ function clarify(text, c, language, copy) {
 }
 
 function classify(text, conversation) {
+  // Convert native decimal digits before extracting delivery numbers.
+  text = text.replace(/[०-९௦-௯]/g,d=>String(d.charCodeAt(0)-(d<'௦'?0x966:0xbe6)))
+    .replace(/(?<!\d)([1-9]\d{2})[ -](\d{3})(?!\d)/g,'$1$2');
   const language = detectLanguage(text, conversation.language);
   const copy = copyFor(language);
   if (has(words.stop, text) || /^(please )?stop[ ,.!]+(please|now|all messages)?[.!]*$/i.test(text)) return { type: 'stop', language, copy };

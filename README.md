@@ -113,3 +113,11 @@ Run `node scripts/tenant.cjs` once to request a dedicated key. If successful, it
 On 26 December 2026 the hosted evaluation routes passed five official sandbox checks. Two pages yielded 100 distinct shipments. The TMS recorded one event each for a reschedule, address correction, payment link, return and opt-out. Repeated confirmations produced no duplicate events. A payment link does not establish payment. Lost acknowledgements were tested separately with the local simulator.
 
 To repeat with a fresh disposable tenant, stop other polling on that key and run `node --env-file=data/sandbox.env scripts/check-official-host.cjs`. This sends the disposable key to the hosted Render evaluation service and modifies five sandbox shipments. Never use a production key.
+
+## Voice follow-up and postal codes
+
+After one unanswered reminder, open **Needs help** in the desk, select an unanswered shipment and open **Customer chat ↗**. In the desk choose **Voice call**, allow microphone access and return to the customer tab to answer or decline. Use headphones. For a quick local walkthrough use the pilot pack command above with `REMINDER_DELAY_MS=10000` and a fresh PILOT_DIR. Leave the normal four-hour delay on the hosted pilot.
+
+This operator-initiated WebRTC call uses the open web chat. It requires HTTPS or localhost, microphone permission and direct connectivity. Test on the same network. There is no TURN relay, external phone dialing, background push, recording or automated voice agent. Calls ring for 45 seconds and last at most ten minutes. A customer text, opt-out or takeover ends the call. A second attempt is blocked for that saved conversation. Free hosting restarts can erase this history. Calls cannot authorize shipment updates.
+
+The address parser accepts Hindi and Tamil numerals and spaced six-digit postal codes. The official TMS checks serviceability before an address write. The desk timeline displays the result. Local simulated checks only validate the format.

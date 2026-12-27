@@ -91,3 +91,6 @@ dialog p,dialog label,dialog input{display:block;margin:14px 0;width:100%}
 #settings-dialog p{font-size:15px;line-height:1.5}
 #settings-dialog summary{cursor:pointer;font-weight:600}
 #settings-dialog .dialog-actions{margin-top:22px}
+
+#voice-bar:not([hidden]){position:fixed;z-index:10;top:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:95vw;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;background:#164939;color:white;padding:12px 18px;border-radius:14px;box-shadow:0 6px 20px #18362b33}
+#voice-bar button{font:inherit;cursor:pointer;padding:6px 12px;color:#163d34;background:#f5f7ef;border:0;border-radius:9px}

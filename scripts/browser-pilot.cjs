@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
 async function run(){
   const dir=fs.mkdtempSync('/tmp/relay-picker-');
   const base='http://127.0.0.1:3294';
-  const app=spawn(process.execPath,['scripts/local-pilot.cjs','-'],{env:{...process.env,PILOT_PORT:'3294',PILOT_DIR:dir,OLLAMA_MODEL:''},stdio:['pipe','ignore','inherit']});
+  const app=spawn(process.execPath,['scripts/local-pilot.cjs','-'],{env:{...process.env,REMINDER_DELAY_MS:'500',PILOT_PORT:'3294',PILOT_DIR:dir,OLLAMA_MODEL:''},stdio:['pipe','ignore','inherit']});
   app.stdin.end([
     {awb:'TEST-1',brand:'Oak',reason_code:'ADDRESS_ISSUE',customer:{preferred_language:'ta'},address:{city:'Chennai'}},
     {awb:'TEST-2',brand:'Pine',reason_code:'COD_NOT_READY',customer:{preferred_language:'en'},address:{city:'Delhi'}}
@@ -20,7 +20,7 @@ async function run(){
       if(data?.events.length===2) break;
       await wait(100);
     }
-    browser=await chromium.launch({channel:'chrome',headless:true});
+    browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
     const desk=await browser.newPage();
     desk.setDefaultTimeout(12000);
     await desk.route('**/api/ndr',route=>route.fulfill({json:{events:[],source:'tms',feed:{running:true}}}),{times:1});
@@ -52,6 +52,16 @@ async function run(){
     await chat.locator('#shipments a').first().click();
     await chat.locator('.bubble.agent').waitFor();
     assert.match(await chat.locator('.bubble.agent').first().textContent(),/[஀-௿]/);
+    await desk.bringToFront();
+    await desk.locator('[data-awb="TEST-1"]').click();
+    await desk.locator('#call-customer').click();
+    await chat.bringToFront();
+    await chat.getByRole('button',{name:'ஏற்க'}).click();
+    await chat.getByText('Voice connected',{exact:false}).waitFor({timeout:20000});
+    await chat.getByRole('button',{name:'End call'}).click();
+    await desk.bringToFront();
+    await desk.locator('#voice-bar').waitFor({state:'hidden'});
+    await desk.locator('#call-customer').waitFor({state:'detached'});
     assert.equal((await (await fetch(base+'/api/metrics')).json()).contacted,2);
   } finally {
     await browser?.close();

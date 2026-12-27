@@ -1,4 +1,5 @@
 const http = require('node:http');
+const voice = require('./voice');
 const {policyFor,costPerChange} = require('./policy');
 const {interpret,applySuggestion} = require('./understand');
 const local = require('./local-model');
@@ -274,6 +275,7 @@ function respondToMessage(conversation,text) {
 
 async function handleTurn(conversation, text) {
   if (suppressed(conversation.ndr)) return [];
+  voice.finish(conversation,'ended');
   let decision = classify(text, conversation);
   const canInfer = !conversation.human_takeover && !decision.offTopic &&
     (decision.type==='redirect' || (decision.type==='ask_slot' && text.split(/\s+/).length>2));
@@ -351,6 +353,7 @@ async function handleTurn(conversation, text) {
         if (contact) state.optOuts[contact] = record;
         for (const other of byAwb.values()) {
           if (other !== conversation && suppressed(other.ndr) && !other.closed_by_agent) {
+            voice.finish(other,'ended');
             clearReminder(other);
             other.closed_by_agent = true;
             addTimeline(other.awb,'contact.suppressed');
@@ -514,14 +517,23 @@ async function serve(req, res) {
     const id = url.searchParams.get('id');
     const conversation = findConversation(id);
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
-    return json(res, 200, { conversation: { ...conversation, tms_api_key: undefined }, timeline: state.timelines[conversation.awb] || [] });
+    return json(res, 200, { conversation: { ...conversation, can_call:voice.eligible(conversation) && !suppressed(conversation.ndr), tms_api_key: undefined }, timeline: state.timelines[conversation.awb] || [] });
+  }
+  const voicePath = pathname.match(/^\/api\/(chat|conversations)\/([^/]+)\/voice$/);
+  if (voicePath && ['GET','POST'].includes(req.method)) {
+    const body = req.method==='POST' ? await readBody(req) : null;
+    const c = findConversation(voicePath[2]);
+    if (!c || c.eval_mode || suppressed(c.ndr) || c.closed_by_agent || c.outcome)
+      return json(res,404,{error:'Call unavailable'});
+    const result = voice.signal(c,voicePath[1]==='conversations',body,addTimeline);
+    return json(res,result.error?409:200,result);
   }
   const customerChat = pathname.match(/^\/api\/chat\/([^/]+)$/);
   if (customerChat && req.method === 'GET') {
     const conversation = findConversation(customerChat[1]);
     if (!conversation || conversation.eval_mode) return json(res, 404, { error: 'Conversation not found' });
     const recovered = recoverLandmark(conversation);
-    return json(res, 200, { conversation: { id: conversation.id, awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || suppressed(conversation.ndr)),
+    return json(res, 200, { conversation: { id: conversation.id, ringing:voice.ringing(conversation.id), awb: conversation.awb, language: conversation.language, status: conversation.status, closed_by_agent: Boolean(conversation.closed_by_agent || suppressed(conversation.ndr)),
       days: [0,1,2,3].filter(i => effectiveDayOffset(i) === i).map(i => ({
         date: localDate(i), options: ['morning','afternoon','evening'].map(slot => formatSlot(conversation.language,i,slot))
       })),
@@ -591,6 +603,7 @@ async function serve(req, res) {
     if (!conversation) return json(res, 404, { error: 'Conversation not found' });
     if (suppressed(conversation.ndr)) return json(res, 409, { error: 'Opted out' });
     conversation.human_takeover = true;
+    voice.finish(conversation,'ended');
     conversation.status = 'human_takeover';
     clearReminder(conversation);
     addTimeline(conversation.awb, 'human.takeover', { conversation_id: conversation.id });

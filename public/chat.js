@@ -230,6 +230,7 @@ async function load() {
   if (statusLine.textContent.startsWith('Connection lost')) statusLine.textContent = '';
   if (JSON.stringify(conversation) === JSON.stringify(data.conversation)) return;
   conversation = data.conversation;
+  voiceUI.incoming(conversation);
   setupDemo();
   render();
 }
