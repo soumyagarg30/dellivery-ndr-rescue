@@ -62,6 +62,10 @@ async function run(){
     assert.equal((await api('chat/'+id('C'))).conversation.closed_by_agent,true);
     await api('webhooks/tms',event('D','1234567890'));
     assert.equal((await api('conversations')).conversations.length,3);
+    const backup=await api('desk-backup');
+    assert.ok(backup.backup);
+    assert.equal((await api('desk-backup',backup)).restored,0);
+    assert.equal((await fetch('http://127.0.0.1:3292/api/desk-backup')).status,401);
     console.log('Passed automatic ingestion, duplicate webhook, lost acknowledgement, simultaneous confirmation and contact suppression');
   } finally {
     app.kill();

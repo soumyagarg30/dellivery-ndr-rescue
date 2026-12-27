@@ -1,0 +1,35 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {seal,open,snapshot,restore}=require('../src/recovery');
+const env={TMS_API_KEY:'tenant',OPS_PASSWORD:'test'};
+const fresh=()=>({id:'new',key_source:'server',awb:'A',status:'active',ndr:{ndr_id:'event'},messages:[{role:'agent',text:'hello'}]});
+test('encrypted backup is tenant-bound, excludes secrets, and restores once without authorization',()=>{
+  const c=fresh();
+  c.messages.push({role:'customer',text:'PRIVATE'});
+  c.pendingAction='rto';
+  c.tms_api_key='SECRET';
+  const state={optOuts:{},timelines:{A:[]}};
+  const data=snapshot([c,{...c,key_source:'demo'}],state);
+  assert.equal(data.rows.length,1);
+  assert.ok(!JSON.stringify(data).includes('SECRET'));
+  const text=seal(data,env);
+  assert.ok(!text.includes('PRIVATE'));
+  assert.throws(()=>open(text,{...env,TMS_API_KEY:'other'}));
+  assert.throws(()=>open(text.slice(3),env));
+  const restored=fresh();
+  const apply=()=>restore(open(text,env),[restored],state,()=>{},()=>false);
+  assert.equal(apply(),1);
+  assert.equal(apply(),0);
+  assert.equal(restored.messages[1].text,'PRIVATE');
+  assert.ok(restored.human_takeover);
+  assert.ok(!restored.pendingAction);
+});
+test('newer activity survives and recovered opt-outs suppress future contact',()=>{
+  const c=fresh();
+  const state={optOuts:{},timelines:{A:[]}};
+  c.messages.push({role:'customer',text:'new'});
+  restore({rows:[],optOuts:{A:{at:'then'}}},[c],state,()=>{},()=>!!state.optOuts.A);
+  assert.equal(c.outcome,'opt_out');
+  assert.ok(c.closed_by_agent);
+  assert.equal(c.messages.length,2);
+});

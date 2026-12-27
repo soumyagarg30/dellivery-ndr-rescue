@@ -65,6 +65,14 @@
         <p>Optional. The key stays in this tab and goes to the server for shipment requests. Clear it to reset the connection.</p>
         <label>TMS sandbox key<input id="tms-key" type="password" autocomplete="off"></label>
       </details>
+      <details id="recovery" hidden>
+        <summary>Recover chats on this device</summary>
+        <p>Save an encrypted copy of the latest desk activity in this browser. Saving replaces the previous copy. After a restart, restore matching chats for review without resending messages.</p>
+        <p id="backup-info" role="status"></p>
+        <button type="button" id="save-copy" class="secondary">Save copy</button>
+        <button type="button" id="restore-copy" class="secondary">Restore</button>
+        <button type="button" id="clear-copy" class="secondary">Forget copy</button>
+      </details>
       <div class="dialog-actions"><button type="button" id="dismiss-settings" class="secondary">Close</button><button id="save-settings" value="default" class="primary">Save</button></div>
     </form>
   </dialog>

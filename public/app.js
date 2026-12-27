@@ -162,6 +162,7 @@ async function refresh() {
   events = ndrData.events || [];
   $('#try-chat').hidden = !['demo','pilot'].includes(ndrData.source);
   source = ndrData.source;
+  $('#recovery').hidden = !metrics.recovery_enabled || !!tmsKey;
   loginRequired = false;
   $('#settings-button').textContent = 'Settings';
   conversations = conversationData.conversations || [];
@@ -243,6 +244,7 @@ async function reloadQueue() {
 }
 function showQueueError(error) {
   if (loginRequired) {
+    $('#recovery').hidden = true;
     queueState(false,'Locked');
     $('#connection-label').textContent = 'Operator access';
     panel.innerHTML = '<div class="empty"><h2>Operator sign in</h2><p>Use your ops password to view this inbox.</p><button class="primary" id="unlock">Sign in to the inbox</button></div>';
@@ -284,3 +286,34 @@ async function syncChat() {
   if (editing) $('#chat-input').focus();
 }
 setInterval(() => syncChat().catch(() => {}), 3000);
+
+const backupKey='relay-encrypted-desk-v1';
+function backupInfo(message='') {
+  try {
+    const copy=JSON.parse(localStorage.getItem(backupKey));
+    $('#restore-copy').disabled=$('#clear-copy').disabled=!copy;
+    $('#backup-info').textContent=message || (copy ? copy.count+' chats · '+new Date(copy.at).toLocaleString() : 'No copy saved on this device.');
+  } catch { $('#backup-info').textContent='Browser storage unavailable.'; }
+}
+$('#recovery').ontoggle=()=>backupInfo();
+$('#save-copy').onclick=async()=>{
+  try {
+    if(localStorage.getItem(backupKey) && !confirm('Replace your previous recovery copy?'))return;
+    const data=await api('/api/desk-backup');
+    localStorage.setItem(backupKey,JSON.stringify(data));
+    backupInfo();
+  } catch(e){backupInfo(e.message);}
+};
+$('#restore-copy').onclick=async()=>{
+  try {
+    const data=await api('/api/desk-backup',{method:'POST',body:localStorage.getItem(backupKey)});
+    backupInfo(data.restored+' conversations restored. Existing conversations were kept.');
+    await reloadQueue();
+  } catch(e){backupInfo(e.message);}
+};
+$('#clear-copy').onclick=()=>{
+  if(confirm('Delete the saved recovery copy on this device?')){
+    localStorage.removeItem(backupKey);
+    backupInfo();
+  }
+};

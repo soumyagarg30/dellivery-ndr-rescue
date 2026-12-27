@@ -1,5 +1,6 @@
 const http = require('node:http');
 const voice = require('./voice');
+const recovery = require('./recovery');
 const {policyFor,costPerChange} = require('./policy');
 const {interpret,applySuggestion} = require('./understand');
 const local = require('./local-model');
@@ -459,6 +460,29 @@ async function serve(req, res) {
     }
     return json(res,200,health);
   }
+  const recoveryEnabled = Boolean(automated && !pilotIds && process.env.OPS_PASSWORD);
+  if (pathname === '/api/desk-backup' && recoveryEnabled) {
+    if(!feed.last_success)return json(res,409,{error:'Wait for the first full sync.'});
+    if(req.method==='GET') {
+      const data=recovery.snapshot(deskChats(),state);
+      const backup=recovery.seal(data);
+      if(backup.length>900000)return json(res,413,{error:'Backup exceeds this pilot’s size limit.'});
+      return json(res,200,{backup,at:data.at,count:data.rows.length});
+    }
+    if(req.method==='POST'){
+      const body=await readBody(req);
+      let data;
+      try {data=recovery.open(body.backup);}
+      catch {return json(res,400,{error:'This backup does not match the current desk credentials.'});}
+      if(turns.size)return json(res,409,{error:'A conversation is updating. Try again shortly.'});
+      const restored=recovery.restore(data,deskChats(),state,c=>{
+        clearReminder(c);
+        voice.finish(c,'ended');
+      },suppressed);
+      save();
+      return json(res,200,{restored});
+    }
+  }
   if (req.method === 'GET' && pathname === '/api/metrics') {
     const conversations = deskChats();
       const resolved = conversations.filter((c) => ['reattempt', 'address_update', 'prepaid'].includes(c.outcome));
@@ -468,6 +492,7 @@ async function serve(req, res) {
       const minutes = durations.length ? (durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 60000 : 0;
     return json(res, 200, {
       model: local.model || (process.env.OPENAI_API_KEY ? (process.env.OPENAI_MODEL || 'gpt-4.1-mini') : null),
+      recovery_enabled:recoveryEnabled,
       contacted: conversations.length,
       resolved: resolved.length,
       rescued_pct: conversations.length ? Math.round(resolved.length / conversations.length * 100) : 0,
